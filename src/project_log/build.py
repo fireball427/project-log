@@ -22,6 +22,7 @@ from .gitrepos import (
     plain_remote,
     read_repo,
 )
+from .start import start_here
 
 # Folders that only hold notes inside a project, so they never name one.
 GENERIC = {"vault", "docs", "doc", "notes"}
@@ -236,6 +237,7 @@ def collect(config: Config, today: date, say: Callable[[str], None] = print) -> 
         "days": config.days,
         "quietAfter": config.quiet_after,
         "projects": projects,
+        "start": start_here(projects, today),
         "problems": sorted(problems),
     }
 
@@ -301,7 +303,10 @@ def _project(
 
     def points(kind: str) -> dict[str, Any] | None:
         found = latest(entries, kind)
-        return {"day": found[0], "items": found[1]} if found else None
+        if not found:
+            return None
+        day, texts = found
+        return {"day": day, "items": [{"key": f"{kind}|{key}|{t}", "text": t} for t in texts]}
 
     seen = [c.day for c in commits] + [e.day for e in entries]
     return {
@@ -313,6 +318,7 @@ def _project(
         "days": days,
         "branches": [
             {
+                "key": branch_key(repo, b),
                 "repo": repo.name,
                 "name": b.name,
                 "day": b.day,
@@ -324,12 +330,21 @@ def _project(
             for b in repo.branches
         ],
         "unpushed": [
-            {"repo": r.name, "branch": r.base, "commits": len(r.base_unpushed)}
+            {
+                "key": f"unpushed|{r.name}|{len(r.base_unpushed)}",
+                "repo": r.name,
+                "branch": r.base,
+                "commits": len(r.base_unpushed),
+            }
             for r in repos
             if r.base_unpushed
         ],
-        "dirty": [{"folder": folder, "files": n} for r in repos for folder, n in r.dirty],
-        "noRemote": [r.name for r in repos if not r.remote],
+        "dirty": [
+            {"key": f"dirty|{r.name}|{folder}|{n}", "folder": folder, "files": n}
+            for r in repos
+            for folder, n in r.dirty
+        ],
+        "noRemote": [{"key": f"only here|{r.name}", "repo": r.name} for r in repos if not r.remote],
         "cleanup": [item for repo in repos for item in cleanup(repo, today)],
         "open": points(OPEN),
         "next": points(NEXT),

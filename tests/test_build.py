@@ -16,6 +16,10 @@ from project_log.gitrepos import plain_remote
 TODAY = date(2026, 12, 25)
 
 
+def texts(points: dict[str, Any]) -> tuple[str, list[str]]:
+    return points["day"], [item["text"] for item in points["items"]]
+
+
 class Sandbox:
     def __init__(self, root: Path) -> None:
         self.root = root
@@ -69,8 +73,8 @@ def test_the_worked_example(box: Sandbox) -> None:
     assert len(project["days"]["2026-12-21"]["commits"]) == 3
     assert len(project["days"]["2026-12-21"]["log"]) == 1
     assert [(b["name"], b["commits"]) for b in project["branches"]] == [("basket", 1)]
-    assert project["next"] == {"day": "2026-12-21", "items": ["basket"]}
-    assert project["noRemote"] == ["shop", "shop-notes"]
+    assert texts(project["next"]) == ("2026-12-21", ["basket"])
+    assert [r["repo"] for r in project["noRemote"]] == ["shop", "shop-notes"]
 
 
 def test_merged_rebased_and_split_branches_are_not_loose_ends(box: Sandbox) -> None:
@@ -110,7 +114,9 @@ def test_worktrees_count_once_and_each_reports_its_own_changes(box: Sandbox) -> 
     (box.root / "app-wt" / "new").write_text("x", encoding="utf-8")
     data = box.collect()
     assert [p["name"] for p in data["projects"]] == ["app"]
-    assert data["projects"][0]["dirty"] == [{"folder": "app-wt", "files": 1}]
+    assert data["projects"][0]["dirty"] == [
+        {"key": "dirty|app|app-wt|1", "folder": "app-wt", "files": 1}
+    ]
 
 
 def test_clones_of_one_remote_share_what_is_pushed_and_merged(box: Sandbox) -> None:
@@ -137,7 +143,9 @@ def test_commits_not_pushed(box: Sandbox) -> None:
     # The clone's remote is the seed folder, so both are one project.
     (seed,) = data["projects"]
     assert len(seed["days"]["2026-12-24"]["commits"]) == 2
-    assert seed["unpushed"] == [{"repo": "app", "branch": "main", "commits": 1}]
+    assert seed["unpushed"] == [
+        {"key": "unpushed|app|1", "repo": "app", "branch": "main", "commits": 1}
+    ]
 
 
 def test_a_revert_that_is_not_merged_is_listed(box: Sandbox) -> None:
@@ -279,7 +287,7 @@ def test_an_older_copy_of_a_log_does_not_replace_the_newer(box: Sandbox) -> None
     box.commit(repo, "b")
     box.git(repo, "worktree", "add", "-q", "../app-old", "old")
     project = box.project("app")
-    assert project["next"] == {"day": "2026-12-23", "items": ["new"]}
+    assert texts(project["next"]) == ("2026-12-23", ["new"])
     assert len(project["days"]["2026-12-22"]["log"]) == 1
 
 
@@ -290,7 +298,7 @@ def test_a_folder_log_and_entries_in_the_future(box: Sandbox) -> None:
     (folder / "2026-12-30.md").write_text("# 2026-12-30\n- later\n", encoding="utf-8")
     data = box.collect()
     assert data["projects"][0]["name"] == "app"
-    assert data["projects"][0]["next"] == {"day": "2026-12-24", "items": ["go"]}
+    assert texts(data["projects"][0]["next"]) == ("2026-12-24", ["go"])
     assert "future" in data["problems"][0]
 
 

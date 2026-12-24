@@ -89,6 +89,20 @@ aside .note { color: var(--soft); margin: 0 0 18px; }
 .project dd > div + div { margin-top: 4px; }
 details summary { cursor: pointer; color: var(--soft); }
 details summary:hover { color: var(--text); }
+.item { display: flex; gap: 10px; align-items: baseline; justify-content: space-between; }
+.item > :first-child { min-width: 0; overflow-wrap: anywhere; }
+.hide { flex: none; color: var(--soft); font-size: 12.5px; opacity: .55; }
+.item:hover .hide, .hide:focus-visible { opacity: 1; color: var(--lamp); }
+.start { background: var(--raised); border-radius: 6px; padding: 16px 18px 18px; margin: 0 -8px 26px; }
+.start dl { margin: 10px 0 0; display: grid; grid-template-columns: 70px minmax(0, 1fr); gap: 10px 12px; }
+.start dt { color: var(--lamp); font-family: var(--display); }
+.start dd { margin: 0; }
+.start small { display: block; color: var(--soft); font-size: 12.5px; }
+.pick { border-left: 3px solid var(--thread); padding-left: 10px; }
+.pick:hover { text-decoration: underline; text-underline-offset: 3px; }
+.tidy h3 { font: 600 14px var(--display); color: var(--thread); margin: 16px 0 4px; }
+.tidy small { color: var(--soft); font-size: 12.5px; }
+.project > .item { margin-top: 6px; }
 .trouble { color: var(--soft); border-top: 1px solid var(--line); padding-top: 14px; overflow-wrap: anywhere; }
 
 .nav { display: flex; gap: 16px; flex-wrap: wrap; margin-bottom: 18px; }
@@ -424,7 +438,9 @@ function goBack() {
 // Replacing a pressed button would drop keyboard focus, so it moves to the new copy.
 function refill(box, parts) {
   const key = box.contains(document.activeElement) ? document.activeElement.dataset.key : null;
+  const open = new Set([...box.querySelectorAll("details[open][data-key]")].map(d => d.dataset.key));
   box.replaceChildren(...parts);
+  box.querySelectorAll("details[data-key]").forEach(d => { d.open = open.has(d.dataset.key); });
   if (!key) return;
   const same = box.querySelector(`[data-key="${CSS.escape(key)}"]:not(:disabled)`);
   (same ?? box.querySelector("h2"))?.focus({ preventScroll: true });
@@ -497,36 +513,119 @@ function drawDetail(row) {
   return parts;
 }
 
-const hasLooseEnds = p => p.branches.length || p.unpushed.length || p.dirty.length
-  || p.noRemote.length || p.open || p.next;
+// Hidden loose ends, kept by the browser. A key names an item as it is now, so an item that
+// changes gets another key and shows up again.
+const hidden = new Set();
+const STORE = "project-log-hidden";
+let remembers = true;
+try { JSON.parse(localStorage.getItem(STORE) ?? "[]").forEach(key => hidden.add(key)); }
+catch { remembers = false; }
+function setHidden(key, hide) {
+  if (hide) hidden.add(key); else hidden.delete(key);
+  try { localStorage.setItem(STORE, JSON.stringify([...hidden])); }
+  catch { remembers = false; }
+  const panel = $("panel"), at = panel.scrollTop;
+  const buttons = () => [...panel.querySelectorAll(".hide")].filter(button => button.checkVisibility());
+  const place = buttons().indexOf(document.activeElement);
+  drawSummary();
+  drawPanel();
+  panel.scrollTop = at;
+  // Focus moves on to the item that took the place of the hidden one.
+  if (place >= 0) (buttons()[Math.min(place, buttons().length - 1)] ?? panel.querySelector("h2")).focus({ preventScroll: true });
+}
+const hideButton = (key, what) => el("button", { class: "hide", "aria-label": `Hide ${what}`,
+  title: "Hide until it changes", onclick: () => setHidden(key, true) }, "Hide");
+const live = items => items.filter(item => !hidden.has(item.key));
+const livePoints = found => found ? live(found.items) : [];
+const unsaved = p => live(p.unpushed).length || live(p.branches).some(b => b.unpushed);
+const hasLooseEnds = p => [p.branches, p.unpushed, p.dirty, p.noRemote].some(items => live(items).length)
+  || livePoints(p.open).length || livePoints(p.next).length;
+
+function branchFacts(b) {
+  const facts = [plural(b.commits, "commit"), midway(b.day)];
+  if (b.unpushed) facts.push(b.unpushed === b.commits ? "not pushed" : `${b.unpushed} not pushed`);
+  if (b.includes.length) facts.push(`also covers ${b.includes.join(", ")}`);
+  return facts.join(", ");
+}
+// The first few, and the rest behind a click.
+function some(nodes, key, show) {
+  if (nodes.length <= show + 1) return nodes;
+  return [...nodes.slice(0, show), el("details", { "data-key": key },
+    el("summary", {}, `${nodes.length - show} more`), ...nodes.slice(show))];
+}
 
 function looseEnds(project) {
   const list = el("dl");
-  const add = (label, items) => items.length &&
-    list.append(el("dt", {}, label), el("dd", {}, ...items.map(item => el("div", {}, ...item))));
-  const points = found => {
-    const items = found.items.map(text => inline(text));
-    const head = [el("small", {}, `from ${midway(found.day)}`)];
-    if (items.length <= 3) return [...items, head];
-    return [...items.slice(0, 2), [el("details", {}, el("summary", {}, `${items.length - 2} more`),
-      ...items.slice(2).map(item => el("div", {}, ...item)))], head];
+  const add = (label, items, say, foot = null) => {
+    const nodes = live(items).map(item => el("div", { class: "item" },
+      el("span", {}, ...say(item)), hideButton(item.key, label.toLowerCase())));
+    if (nodes.length) list.append(el("dt", {}, label),
+      el("dd", {}, ...some(nodes, `${label}-${project.id}`, 2), foot));
   };
-  if (project.next) add("Next", points(project.next));
-  if (project.open) add("Open", points(project.open));
-  add("Not merged", project.branches.map(b => {
-    const facts = [plural(b.commits, "commit"), midway(b.day)];
-    if (b.unpushed) facts.push(b.unpushed === b.commits ? "not pushed" : `${b.unpushed} not pushed`);
-    if (b.includes.length) facts.push(`also covers ${b.includes.join(", ")}`);
-    return [b.name, " ", el("small", {}, facts.join(", "))];
-  }));
-  add("Not pushed", project.unpushed.map(u =>
-    [`${plural(u.commits, "commit")} on ${u.branch} `, el("small", {}, `in ${u.repo}`)]));
-  add("Not committed", project.dirty.map(d =>
-    [plural(d.files, "file") + " ", el("small", {}, `in ${d.folder}`)]));
-  add("No remote", project.noRemote.map(name => [name, " ", el("small", {}, "exists only on this PC")]));
+  const from = found => found && el("small", {}, `from ${midway(found.day)}`);
+  add("Next", project.next?.items ?? [], item => inline(item.text), from(project.next));
+  add("Open", project.open?.items ?? [], item => inline(item.text), from(project.open));
+  add("Not merged", project.branches, b => [b.name, " ", el("small", {}, branchFacts(b))]);
+  add("Not pushed", project.unpushed, u =>
+    [`${plural(u.commits, "commit")} on ${u.branch} `, el("small", {}, `in ${u.repo}`)]);
+  add("Not committed", project.dirty, d => [plural(d.files, "file") + " ", el("small", {}, `in ${d.folder}`)]);
+  add("No remote", project.noRemote, r => [r.repo, " ", el("small", {}, "exists only on this PC")]);
   return el("section", { class: "project", thread: project.colour },
     el("h3", {}, el("button", { "data-key": "project-" + project.id, onclick: () => follow(project), "aria-pressed": state.follow === project.id,
       title: "Show only this thread" }, project.name)), list);
+}
+
+const byId = new Map(DATA.projects.map(project => [project.id, project]));
+
+function startHere() {
+  const list = el("dl");
+  for (const [slot, candidates] of Object.entries(DATA.start)) {
+    const [pick] = live(candidates);
+    if (!pick) continue;
+    const project = byId.get(pick.project);
+    const note = pick.note + (pick.day ? `, ${midway(pick.day)}` : "");
+    list.append(el("dt", {}, slot), el("dd", { class: "item", thread: project.colour },
+      el("button", { class: "pick", "data-key": "pick-" + slot, onclick: () => follow(project) },
+        ...inline(pick.text), " ", el("small", {}, note)),
+      hideButton(pick.key, `the ${slot} suggestion`)));
+  }
+  return list.children.length ? el("section", { class: "start" }, el("h2", {}, "Start here"), list) : null;
+}
+
+function cleanUp(projects) {
+  const found = projects.map(project => [project, live(project.cleanup)]).filter(([, items]) => items.length);
+  const count = found.reduce((sum, [, items]) => sum + items.length, 0);
+  if (!count) return null;
+  return el("details", { class: "project", "data-key": "cleanup" },
+    el("summary", {}, `${plural(count, "branch", "branches")} could be cleaned up`),
+    el("p", { class: "note" }, "Nothing is deleted from here. Look at a branch before you remove it."),
+    ...found.map(([project, items]) => el("section", { class: "tidy", thread: project.colour },
+      el("h3", {}, project.name), ...some(items.map(item => el("div", { class: "item" },
+        el("span", {}, item.name, " ", el("small", {}, [item.why, midway(item.day),
+          item.folder && `checked out in ${item.folder}`].filter(Boolean).join(", "))),
+        hideButton(item.key, item.name))), "tidy-" + project.id, 3))));
+}
+
+// What is hidden now. Keys of things that no longer exist are not counted.
+function hiddenItems() {
+  const found = new Map();
+  const add = (project, items, say) => items.filter(item => hidden.has(item.key))
+    .forEach(item => found.set(item.key, `${project.name}: ${say(item)}`));
+  for (const p of DATA.projects) {
+    add(p, [...(p.next?.items ?? []), ...(p.open?.items ?? [])], item => unmark(item.text));
+    add(p, p.cleanup, b => b.name);
+    add(p, p.branches, b => `${b.name}, not merged`);
+    add(p, p.unpushed, u => `${plural(u.commits, "commit")} not pushed`);
+    add(p, p.dirty, d => `${plural(d.files, "file")} not committed`);
+    add(p, p.noRemote, r => `${r.repo}, no remote`);
+  }
+  for (const pick of DATA.start.Protect) add(byId.get(pick.project), [pick], item => item.note);
+  if (!found.size) return null;
+  return el("details", { class: "project", "data-key": "hidden" },
+    el("summary", {}, `${plural(found.size, "hidden item")}`),
+    remembers ? null : el("p", { class: "note" }, "This browser can't remember them after you close the page."),
+    ...[...found].map(([key, text]) => el("div", { class: "item" }, el("span", {}, text),
+      el("button", { class: "hide", "aria-label": `Show ${text} again`, onclick: () => setHidden(key, false) }, "Show again"))));
 }
 
 function drawPanel() {
@@ -537,18 +636,19 @@ function drawPanel() {
   if (state.chosen) { refill(panel, drawDetail(state.chosen)); return; }
   const all = DATA.projects.filter(p => hasLooseEnds(p) && (!state.follow || p.id === state.follow));
   const active = all.filter(p => !p.quiet), quiet = all.filter(p => p.quiet);
-  const parts = [el("h2", { tabindex: -1 }, "Loose ends"),
+  const parts = [state.follow ? null : startHere(), el("h2", { tabindex: -1 }, "Loose ends"),
     el("p", { class: "note" }, "What each project still has waiting. Pushed and merged as of your last fetch.")];
   if (state.follow) parts.push(el("div", { class: "nav" }, el("button", { "data-key": "follow", onclick: () =>
     follow(DATA.projects.find(p => p.id === state.follow)) }, "Show all threads")));
   if (!all.length) parts.push(el("p", { class: "empty" }, "Nothing waiting here."));
   parts.push(...active.map(looseEnds));
-  if (quiet.length) parts.push(state.follow ? looseEnds(quiet[0]) : el("details", { class: "project" },
+  if (quiet.length) parts.push(state.follow ? looseEnds(quiet[0]) : el("details", { class: "project", "data-key": "quiet" },
     el("summary", {}, `${plural(quiet.length, "quiet project")} with loose ends`), ...quiet.map(looseEnds)));
-  if (DATA.problems.length) parts.push(el("details", { class: "trouble" },
+  parts.push(cleanUp(state.follow ? [byId.get(state.follow)] : DATA.projects), hiddenItems());
+  if (DATA.problems.length) parts.push(el("details", { class: "trouble", "data-key": "trouble" },
     el("summary", {}, `Couldn't read ${plural(DATA.problems.length, "item")}`),
     ...DATA.problems.map(problem => el("p", {}, problem))));
-  refill(panel, parts);
+  refill(panel, parts.filter(Boolean));
 }
 
 function drawTools() {
@@ -565,13 +665,13 @@ function drawTools() {
 function drawSummary() {
   const active = DATA.projects.filter(p => !p.quiet);
   const total = of => active.reduce((sum, p) => sum + of(p), 0);
-  const logged = active.filter(p => p.open || p.next).length;
+  const logged = active.filter(p => livePoints(p.open).length || livePoints(p.next).length).length;
   const waiting = [
-    [total(p => p.branches.length), n => `${plural(n, "branch", "branches")} not merged`],
-    [active.filter(p => p.unpushed.length || p.branches.some(b => b.unpushed)).length,
+    [total(p => live(p.branches).length), n => `${plural(n, "branch", "branches")} not merged`],
+    [active.filter(unsaved).length,
       n => `${plural(n, "project")} with commits not pushed`],
-    [active.filter(p => p.dirty.length).length, n => `${plural(n, "project")} with files not committed`],
-    [active.filter(p => p.noRemote.length).length, n => `${plural(n, "project")} with a repository only on this PC`],
+    [active.filter(p => live(p.dirty).length).length, n => `${plural(n, "project")} with files not committed`],
+    [active.filter(p => live(p.noRemote).length).length, n => `${plural(n, "project")} with a repository only on this PC`],
     [logged, n => `${plural(n, "project")} with open or next points`],
   ].filter(([n]) => n).map(([n, say]) => say(n));
   $("summary").textContent = `${plural(active.length, "active project")} in the last ${DATA.quietAfter} days`

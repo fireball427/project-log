@@ -1,0 +1,60 @@
+from datetime import date
+from typing import Any
+
+from project_log.start import start_here
+
+TODAY = date(2026, 12, 25)
+
+
+def project(name: str, **facts: Any) -> dict[str, Any]:
+    empty = {"quiet": False, "branches": [], "unpushed": [], "noRemote": [], "next": None}
+    return {"id": name, "name": name} | empty | facts
+
+
+def branch(name: str, commits: int, day: str, unpushed: int = 0) -> dict[str, Any]:
+    return {"key": name, "name": name, "commits": commits, "day": day, "unpushed": unpushed}
+
+
+def picked(projects: list[dict[str, Any]], slot: str) -> list[str]:
+    return [candidate["text"] for candidate in start_here(projects, TODAY)[slot]]
+
+
+def test_what_could_be_lost_comes_in_order_of_risk() -> None:
+    only = [{"key": "k", "repo": "data"}]
+    old = [{"key": "k", "repo": "old-data"}]
+    projects = [
+        project("few", unpushed=[{"commits": 1}]),
+        project("many", unpushed=[{"commits": 1}], branches=[branch("b", 4, "2026-12-25", 4)]),
+        project("alone", noRemote=only),
+        project("old", noRemote=old, unpushed=[{"commits": 99}], quiet=True),
+    ]
+    assert picked(projects, "Protect") == ["data", "many", "few", "old-data"]
+
+
+def test_the_biggest_branch_that_is_waiting_comes_first() -> None:
+    branches = [
+        branch("small", 2, "2026-12-20"),
+        branch("big", 9, "2026-12-14"),
+        branch("in-hand", 50, "2026-12-25"),
+    ]
+    quiet = project("old", branches=[branch("ancient", 99, "2026-01-01")], quiet=True)
+    assert picked([project("app", branches=branches), quiet], "Finish") == [
+        "big in app",
+        "small in app",
+    ]
+
+
+def test_continue_follows_the_project_worked_on_last() -> None:
+    def steps(*names: str) -> dict[str, Any]:
+        return {"day": "2026-12-24", "items": [{"key": n, "text": n} for n in names]}
+
+    projects = [
+        project("no-log"),
+        project("a", next=steps("1", "2")),
+        project("b", next=steps("3")),
+    ]
+    assert picked(projects, "Continue") == ["1", "2", "3"]
+
+
+def test_nothing_to_suggest() -> None:
+    assert start_here([], TODAY) == {"Protect": [], "Finish": [], "Continue": []}
