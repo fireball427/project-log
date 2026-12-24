@@ -3,11 +3,12 @@
 from datetime import date
 from typing import Any
 
-Candidate = dict[str, str]
+Candidate = dict[str, Any]
 
 
 def start_here(projects: list[dict[str, Any]], today: date) -> dict[str, list[Candidate]]:
-    """Candidates per slot, best first. The page shows the first one that isn't hidden.
+    """Candidates per slot, best first. The page shows the first one that isn't hidden,
+    after sorting the ones made of parts by size.
 
     `projects` come with the one worked on last first.
     """
@@ -33,17 +34,20 @@ def _only_here(projects: list[dict[str, Any]]) -> list[Candidate]:
 
 
 def _not_pushed(projects: list[dict[str, Any]]) -> list[Candidate]:
-    counted = [
-        (sum(u["commits"] for u in p["unpushed"]) + sum(b["unpushed"] for b in p["branches"]), p)
-        for p in projects
-    ]
-    return [
-        _pick(f"unsaved|{p['id']}|{count}", p, p["name"], f"{count} commits not pushed")
-        if count > 1
-        else _pick(f"unsaved|{p['id']}|1", p, p["name"], "1 commit not pushed")
-        for count, p in sorted(counted, key=lambda c: c[0], reverse=True)
-        if count
-    ]
+    """One per project, in parts, because the page leaves hidden parts out of the count. It also
+    puts the project with the most commits first."""
+    found = []
+    for project in projects:
+        parts = [{"key": u["key"], "commits": u["commits"]} for u in project["unpushed"]]
+        parts += [
+            {"key": b["key"], "commits": b["unpushed"]}
+            for b in project["branches"]
+            if b["unpushed"]
+        ]
+        if parts:
+            key = "unsaved|" + "|".join(sorted(part["key"] for part in parts))
+            found.append(_pick(key, project, project["name"], "not pushed") | {"parts": parts})
+    return found
 
 
 def _waiting(projects: list[dict[str, Any]], today: date) -> list[Candidate]:

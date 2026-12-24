@@ -1,5 +1,6 @@
 """Joins repositories and dev logs into projects, as plain data for the page."""
 
+import hashlib
 import re
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
@@ -14,7 +15,6 @@ from .gitrepos import (
     Commit,
     GitError,
     History,
-    Mark,
     Repo,
     common_dir,
     find_places,
@@ -78,22 +78,15 @@ def join_clones(repos: list[Repo]) -> dict[Path, str]:
             called[clone.path] = clone.name if len(clones) == 1 else place.split("/")[-1]
             history.parents |= clone.history.parents
             history.tree |= clone.history.tree
-            history.mark |= clone.history.mark
         in_main = set().union(*(clone.in_main for clone in clones))
         on_remote = set().union(*(clone.on_remote for clone in clones))
-        main_marks = {history.mark[commit] for commit in in_main if commit in history.mark}
 
         def unfinished(
             branch: Branch,
             history: History = history,
             in_main: set[str] = in_main,
-            main_marks: set[Mark] = main_marks,
         ) -> bool:
-            return not (
-                branch.tip in in_main
-                or history.files_in_main(branch.tip, in_main)
-                or all(history.mark[commit] in main_marks for commit in branch.new)
-            )
+            return not (branch.tip in in_main or history.files_in_main(branch.tip, in_main))
 
         left = [b for clone in clones for b in clone.branches]
         if len(clones) > 1:
@@ -114,9 +107,23 @@ def join_clones(repos: list[Repo]) -> dict[Path, str]:
     return called
 
 
-def branch_key(repo: Repo, branch: Branch) -> str:
-    """Names a branch as it is now: a new commit gives it another key."""
-    return "|".join(["branch", repo.name, branch.name, branch.tip[:12]])
+def item_key(kind: str, place: Path | str, *state: str) -> str:
+    """Names a loose end as it is now, so a hidden one shows up again when it changes."""
+    text = "\0".join([str(place), *state])
+    return f"{kind}|{hashlib.sha256(text.encode()).hexdigest()[:16]}"
+
+
+def branch_key(repo: Repo, branch: Branch, status: str = "not merged") -> str:
+    return item_key("branch", repo.path, branch.name, branch.tip, status)
+
+
+def label_repos(repos: list[Repo]) -> None:
+    names = [repo.name.lower() for repo in repos]
+    for repo in repos:
+        twice = names.count(repo.name.lower()) > 1
+        repo.label = f"{repo.path.parent.name}/{repo.name}" if twice else repo.name
+        for branch in repo.branches + repo.finished:
+            branch.repo = repo.label
 
 
 def merge_copies(copies: list[list[Entry]]) -> list[Entry]:
@@ -173,6 +180,7 @@ def collect(config: Config, today: date, say: Callable[[str], None] = print) -> 
     problems += [result for result in results.values() if isinstance(result, str)]
     found = [result for result in results.values() if isinstance(result, Repo)]
     problems += [f"{repo.path}: {problem}" for repo in found for problem in repo.problems]
+    label_repos(found)
     called = join_clones(found)
     repos: dict[str, list[Repo]] = {}
     for repo in found:
@@ -246,19 +254,31 @@ def cleanup(repo: Repo, today: date) -> list[dict[str, Any]]:
     """Branches that could go, and why. Recent ones are left alone: they may still be in use."""
     settled = (today - timedelta(days=SETTLED_AFTER)).isoformat()
     forgotten = (today - timedelta(days=FORGOTTEN_AFTER)).isoformat()
-    found = [(b, f"its work is in {repo.base}") for b in repo.finished if b.day <= settled]
-    found += [(b, f"its work is also in {b.inside}") for b in repo.covered if b.day <= settled]
-    found += [(b, "not merged, look before deleting") for b in repo.branches if b.day <= forgotten]
+    found = []
+    for branch in repo.finished:
+        why = f"its work is in {repo.base}"
+        if branch.unsure:
+            why = f"its commits are in {repo.base}, but check its merges before deleting"
+        found.append((branch, why, why))
+    for branch in repo.covered:
+        why = f"its work is also in {branch.inside}"
+        if branch.inside_repo != repo.label:
+            why += f" of {branch.inside_repo}"
+        found.append((branch, why, why))
+    found = [f for f in found if f[0].touched <= settled]
+    # The same key as under "Not merged", because it is the same loose end.
+    look = "not merged, look before deleting"
+    found += [(b, look, "not merged") for b in repo.branches if b.touched <= forgotten]
     return [
         {
-            "key": branch_key(repo, branch),
-            "repo": repo.name,
+            "key": branch_key(repo, branch, status),
+            "repo": repo.label,
             "name": branch.name,
-            "day": branch.day,
+            "day": branch.touched,
             "why": why,
             "folder": branch.folder,
         }
-        for branch, why in found
+        for branch, why, status in found
     ]
 
 
@@ -319,7 +339,7 @@ def _project(
         "branches": [
             {
                 "key": branch_key(repo, b),
-                "repo": repo.name,
+                "repo": repo.label,
                 "name": b.name,
                 "day": b.day,
                 "commits": len(b.new),
@@ -331,8 +351,8 @@ def _project(
         ],
         "unpushed": [
             {
-                "key": f"unpushed|{r.name}|{len(r.base_unpushed)}",
-                "repo": r.name,
+                "key": item_key("unpushed", r.path, *sorted(r.base_unpushed)),
+                "repo": r.label,
                 "branch": r.base,
                 "commits": len(r.base_unpushed),
             }
@@ -340,11 +360,17 @@ def _project(
             if r.base_unpushed
         ],
         "dirty": [
-            {"key": f"dirty|{r.name}|{folder}|{n}", "folder": folder, "files": n}
+            {
+                "key": item_key("dirty", folder, *changed),
+                "folder": r.label if folder == r.path else folder.name,
+                "files": len(changed),
+            }
             for r in repos
-            for folder, n in r.dirty
+            for folder, changed in r.dirty
         ],
-        "noRemote": [{"key": f"only here|{r.name}", "repo": r.name} for r in repos if not r.remote],
+        "noRemote": [
+            {"key": item_key("only here", r.path), "repo": r.label} for r in repos if not r.remote
+        ],
         "cleanup": [item for repo in repos for item in cleanup(repo, today)],
         "open": points(OPEN),
         "next": points(NEXT),

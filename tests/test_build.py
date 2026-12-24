@@ -114,9 +114,8 @@ def test_worktrees_count_once_and_each_reports_its_own_changes(box: Sandbox) -> 
     (box.root / "app-wt" / "new").write_text("x", encoding="utf-8")
     data = box.collect()
     assert [p["name"] for p in data["projects"]] == ["app"]
-    assert data["projects"][0]["dirty"] == [
-        {"key": "dirty|app|app-wt|1", "folder": "app-wt", "files": 1}
-    ]
+    (dirty,) = data["projects"][0]["dirty"]
+    assert (dirty["folder"], dirty["files"]) == ("app-wt", 1)
 
 
 def test_clones_of_one_remote_share_what_is_pushed_and_merged(box: Sandbox) -> None:
@@ -143,9 +142,8 @@ def test_commits_not_pushed(box: Sandbox) -> None:
     # The clone's remote is the seed folder, so both are one project.
     (seed,) = data["projects"]
     assert len(seed["days"]["2026-12-24"]["commits"]) == 2
-    assert seed["unpushed"] == [
-        {"key": "unpushed|app|1", "repo": "app", "branch": "main", "commits": 1}
-    ]
+    (unpushed,) = seed["unpushed"]
+    assert (unpushed["repo"], unpushed["branch"], unpushed["commits"]) == ("app", "main", 1)
 
 
 def test_a_revert_that_is_not_merged_is_listed(box: Sandbox) -> None:
@@ -239,6 +237,97 @@ def test_which_branches_could_be_cleaned_up(box: Sandbox) -> None:
         "step-1": ("its work is also in step-2", ""),
         "forgotten": ("not merged, look before deleting", ""),
     }
+
+
+def two_clones(box: Sandbox) -> None:
+    box.repo("seed")
+    box.commit("seed", "a", "2026-11-01")
+    box.git(".", "clone", "-q", "--bare", "seed", str(box.root.parent / "hub.git"))
+    for clone in ("one", "two"):
+        box.git(".", "clone", "-q", str(box.root.parent / "hub.git"), clone)
+
+
+def test_an_amended_commit_in_a_clone_is_never_called_finished(box: Sandbox) -> None:
+    two_clones(box)
+    box.git("one", "switch", "-qc", "feature")
+    box.commit("one", "b", "2026-11-02")
+    box.git("one", "push", "-q", "origin", "feature:main")
+    (box.root / "one" / "only-here").write_text("x", encoding="utf-8")
+    box.git("one", "add", "-A")
+    box.git("one", "commit", "-q", "--amend", "--no-edit", when="2026-11-03T10:00:00+02:00")
+    project = box.project("hub")
+    assert [b["name"] for b in project["branches"]] == ["feature"]
+    assert [c["why"] for c in project["cleanup"]] == ["not merged, look before deleting"]
+
+
+def test_work_inside_a_merge_commit_is_not_called_finished(box: Sandbox) -> None:
+    repo = box.repo("app")
+    box.commit(repo, "a", "2026-11-01")
+    box.commit(repo, "b", "2026-11-02")
+    box.git(repo, "switch", "-qc", "try", "main~1")
+    box.git(repo, "merge", "-q", "--no-ff", "--no-commit", "main")
+    box.commit(repo, "only-in-the-merge", "2026-11-03")
+    (item,) = box.project("app")["cleanup"]
+    assert "check its merges" in item["why"]
+
+
+def test_a_branch_covered_in_another_clone_names_that_clone(box: Sandbox) -> None:
+    two_clones(box)
+    box.git("one", "switch", "-qc", "feature")
+    box.commit("one", "b", "2026-12-01")
+    box.git("two", "fetch", "-q", str(box.root / "one"), "feature:feature")
+    box.commit("one", "c", "2026-12-02")
+    (item,) = box.project("hub")["cleanup"]
+    assert (item["repo"], item["why"]) == ("two", "its work is also in feature of one")
+
+
+@pytest.mark.parametrize(("day", "listed"), [("2026-12-18", True), ("2026-12-19", False)])
+def test_finished_branches_are_left_alone_for_a_week(box: Sandbox, day: str, listed: bool) -> None:
+    repo = box.repo("app")
+    box.commit(repo, "a", day)
+    box.git(repo, "branch", "done")
+    assert bool(box.project("app")["cleanup"]) is listed
+
+
+def test_keys_change_with_the_item(box: Sandbox) -> None:
+    box.repo("seed")
+    box.commit("seed", "a", "2026-11-01")
+    box.git(".", "clone", "-q", "seed", "app")
+
+    def keys(kind: str) -> list[str]:
+        return [item["key"] for item in box.project("seed")[kind]]
+
+    box.commit("app", "b", "2026-12-01")
+    (box.root / "app" / "x").write_text("x", encoding="utf-8")
+    first = keys("unpushed"), keys("dirty")
+    assert (keys("unpushed"), keys("dirty")) == first
+    # Still one commit and one file, but others.
+    (box.root / "app" / "x").rename(box.root / "app" / "y")
+    box.git("app", "commit", "-q", "--amend", "-m", "again", when="2026-12-02T10:00:00+02:00")
+    assert not set(first[0]) & set(keys("unpushed"))
+    assert not set(first[1]) & set(keys("dirty"))
+
+
+def test_a_branch_gets_another_key_when_its_status_changes(box: Sandbox) -> None:
+    repo = box.repo("app")
+    box.commit(repo, "a", "2026-10-01")
+    box.git(repo, "switch", "-qc", "step-1")
+    box.commit(repo, "b", "2026-10-02")
+    box.git(repo, "switch", "-qc", "step-2")
+    box.commit(repo, "c", "2026-10-03")
+    inside = {c["name"]: c["key"] for c in box.project("app")["cleanup"]}
+    box.git(repo, "switch", "-q", "main")
+    box.git(repo, "branch", "-D", "step-2")
+    alone = {c["name"]: c["key"] for c in box.project("app")["cleanup"]}
+    assert inside["step-1"] != alone["step-1"]
+
+
+def test_repositories_with_one_name_keep_their_own_keys(box: Sandbox) -> None:
+    for place in ("work/app", "old/app"):
+        box.commit(box.repo(place), "a")
+    items = box.project("app")["noRemote"]
+    assert sorted(i["repo"] for i in items) == ["old/app", "work/app"]
+    assert len({i["key"] for i in items}) == 2
 
 
 def test_no_main_branch_is_named(box: Sandbox) -> None:

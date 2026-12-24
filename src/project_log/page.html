@@ -518,8 +518,8 @@ function drawDetail(row) {
 const hidden = new Set();
 const STORE = "project-log-hidden";
 let remembers = true;
-try { JSON.parse(localStorage.getItem(STORE) ?? "[]").forEach(key => hidden.add(key)); }
-catch { remembers = false; }
+try { JSON.parse(localStorage.getItem(STORE)).forEach(key => hidden.add(key)); }
+catch { /* nothing stored yet, or not readable */ }
 function setHidden(key, hide) {
   if (hide) hidden.add(key); else hidden.delete(key);
   try { localStorage.setItem(STORE, JSON.stringify([...hidden])); }
@@ -536,6 +536,14 @@ function setHidden(key, hide) {
 const hideButton = (key, what) => el("button", { class: "hide", "aria-label": `Hide ${what}`,
   title: "Hide until it changes", onclick: () => setHidden(key, true) }, "Hide");
 const live = items => items.filter(item => !hidden.has(item.key));
+// Start here, without what is hidden. Picks made of parts count and sort by the parts still shown.
+function livePicks(candidates) {
+  const size = pick => live(pick.parts).reduce((sum, part) => sum + part.commits, 0);
+  const picks = live(candidates).filter(pick => !pick.parts || size(pick));
+  const largest = picks.filter(pick => pick.parts).sort((a, b) => size(b) - size(a));
+  return picks.map(pick => pick.parts ? largest.shift() : pick)
+    .map(pick => pick.parts ? { ...pick, note: `${plural(size(pick), "commit")} not pushed` } : pick);
+}
 const livePoints = found => found ? live(found.items) : [];
 const unsaved = p => live(p.unpushed).length || live(p.branches).some(b => b.unpushed);
 const hasLooseEnds = p => [p.branches, p.unpushed, p.dirty, p.noRemote].some(items => live(items).length)
@@ -580,7 +588,7 @@ const byId = new Map(DATA.projects.map(project => [project.id, project]));
 function startHere() {
   const list = el("dl");
   for (const [slot, candidates] of Object.entries(DATA.start)) {
-    const [pick] = live(candidates);
+    const [pick] = livePicks(candidates);
     if (!pick) continue;
     const project = byId.get(pick.project);
     const note = pick.note + (pick.day ? `, ${midway(pick.day)}` : "");
@@ -589,7 +597,7 @@ function startHere() {
         ...inline(pick.text), " ", el("small", {}, note)),
       hideButton(pick.key, `the ${slot} suggestion`)));
   }
-  return list.children.length ? el("section", { class: "start" }, el("h2", {}, "Start here"), list) : null;
+  return list.children.length ? el("section", { class: "start" }, el("h2", { tabindex: -1 }, "Start here"), list) : null;
 }
 
 function cleanUp(projects) {
@@ -601,9 +609,9 @@ function cleanUp(projects) {
     el("p", { class: "note" }, "Nothing is deleted from here. Look at a branch before you remove it."),
     ...found.map(([project, items]) => el("section", { class: "tidy", thread: project.colour },
       el("h3", {}, project.name), ...some(items.map(item => el("div", { class: "item" },
-        el("span", {}, item.name, " ", el("small", {}, [item.why, midway(item.day),
+        el("span", {}, item.name, " ", el("small", {}, [item.repo !== project.name && `in ${item.repo}`, item.why, midway(item.day),
           item.folder && `checked out in ${item.folder}`].filter(Boolean).join(", "))),
-        hideButton(item.key, item.name))), "tidy-" + project.id, 3))));
+        hideButton(item.key, `${item.name} in ${item.repo}`))), "tidy-" + project.id, 3))));
 }
 
 // What is hidden now. Keys of things that no longer exist are not counted.
@@ -613,13 +621,13 @@ function hiddenItems() {
     .forEach(item => found.set(item.key, `${project.name}: ${say(item)}`));
   for (const p of DATA.projects) {
     add(p, [...(p.next?.items ?? []), ...(p.open?.items ?? [])], item => unmark(item.text));
-    add(p, p.cleanup, b => b.name);
+    add(p, p.cleanup, b => `${b.name}, ${b.why}`);
     add(p, p.branches, b => `${b.name}, not merged`);
     add(p, p.unpushed, u => `${plural(u.commits, "commit")} not pushed`);
     add(p, p.dirty, d => `${plural(d.files, "file")} not committed`);
     add(p, p.noRemote, r => `${r.repo}, no remote`);
   }
-  for (const pick of DATA.start.Protect) add(byId.get(pick.project), [pick], item => item.note);
+  for (const pick of DATA.start.Protect) if (pick.parts) add(byId.get(pick.project), [pick], () => "not pushed, under Start here");
   if (!found.size) return null;
   return el("details", { class: "project", "data-key": "hidden" },
     el("summary", {}, `${plural(found.size, "hidden item")}`),

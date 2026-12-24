@@ -5,7 +5,6 @@ import re
 import subprocess
 from collections.abc import Iterable
 from dataclasses import dataclass, field
-from datetime import datetime
 from fnmatch import fnmatch
 from pathlib import Path
 
@@ -40,7 +39,12 @@ class Branch:
     unpushed: int = 0
     includes: list[str] = field(default_factory=list)
     inside: str = ""  # the branch it is listed under
+    inside_repo: str = ""
     folder: str = ""  # the worktree it is checked out in
+    touched: str = ""  # the day its last commit was made here, also after a rebase or amend
+    repo: str = ""
+    # A merge commit can hold changes of its own, which git doesn't compare.
+    unsure: bool = False
 
 
 @dataclass
@@ -50,9 +54,7 @@ class Ref:
     points_to: str  # for origin/HEAD: the branch it names
     checked_out: bool
     folder: str
-
-
-Mark = tuple[datetime, str]
+    touched: str
 
 
 class History:
@@ -61,8 +63,6 @@ class History:
     def __init__(self) -> None:
         self.parents: dict[str, list[str]] = {}
         self.tree: dict[str, str] = {}
-        # A rebased or cherry-picked copy keeps its author time and subject.
-        self.mark: dict[str, Mark] = {}
 
     def reachable(self, tips: Iterable[str]) -> set[str]:
         seen: set[str] = set()
@@ -92,10 +92,11 @@ class Repo:
     branches: list[Branch] = field(default_factory=list)
     finished: list[Branch] = field(default_factory=list)  # their work is in the main branch
     covered: list[Branch] = field(default_factory=list)  # their work is in another branch
+    label: str = ""  # the name, with its parent folder when two are called the same
     base_unpushed: set[str] = field(default_factory=set)
     in_main: set[str] = field(default_factory=set)
     on_remote: set[str] = field(default_factory=set)
-    dirty: list[tuple[str, int]] = field(default_factory=list)
+    dirty: list[tuple[Path, list[str]]] = field(default_factory=list)
     problems: list[str] = field(default_factory=list)
 
 
@@ -189,7 +190,6 @@ def read_repo(
             hash_, parents, tree, when, name, email, subject = row.split("\x1f", 6)
             history.parents[hash_] = parents.split()
             history.tree[hash_] = tree
-            history.mark[hash_] = datetime.fromisoformat(when), subject
             if name.lower() in authors or email.lower() in authors:
                 repo.commits.append(Commit(hash_, when, subject))
         if not repo.commits:
@@ -218,9 +218,9 @@ def read_repo(
         repo.problems.append("has its own filter programs, so uncommitted files weren't checked")
         return repo
     for folder in worktrees:
-        changed = len(lines(folder, "status", "--porcelain"))
+        changed = lines(folder, "status", "--porcelain")
         if changed:
-            repo.dirty.append((folder.name, changed))
+            repo.dirty.append((folder, changed))
     return repo
 
 
@@ -255,11 +255,11 @@ def plain_remote(url: str) -> str:
 
 def _refs(path: Path) -> dict[str, Ref]:
     form = "--format=%(refname)%1f%(objectname)%1f%(authordate:short)%1f%(symref)%1f%(HEAD)"
-    form += "%1f%(worktreepath)"
+    form += "%1f%(worktreepath)%1f%(committerdate:short)"
     found = {}
     for line in lines(path, "for-each-ref", form, "refs/heads", "refs/remotes"):
-        name, commit, day, points_to, head, folder = line.split("\x1f")
-        found[name] = Ref(commit, day, points_to, head == "*", Path(folder).name)
+        name, commit, day, points_to, head, folder, touched = line.split("\x1f")
+        found[name] = Ref(commit, day, points_to, head == "*", Path(folder).name, touched)
     return found
 
 
@@ -292,7 +292,7 @@ def _sort_branches(
         name = ref.removeprefix("refs/heads/")
         if name == ref or name == repo.base:
             continue
-        branch = Branch(name, at.commit, at.day, set(), folder=at.folder)
+        branch = Branch(name, at.commit, at.day, set(), folder=at.folder, touched=at.touched)
         in_main = at.commit in repo.in_main
         if in_main or repo.history.files_in_main(at.commit, repo.in_main):
             finished.append(branch)
@@ -303,6 +303,8 @@ def _sort_branches(
             for copy in copies
         ]
         branch.new = set.intersection(*missing)
+        own = repo.history.reachable([at.commit]) - repo.in_main
+        branch.unsure = any(len(repo.history.parents.get(commit, [])) > 1 for commit in own)
         (left if branch.new else finished).append(branch)
     return left, finished
 
@@ -316,7 +318,7 @@ def group_branches(branches: list[Branch], history: History, in_main: set[str]) 
         for lead in leads:
             same_files = history.tree[lead.tip] == history.tree[branch.tip]
             if same_files or branch.tip in reach[lead.tip]:
-                branch.inside = lead.name
+                branch.inside, branch.inside_repo = lead.name, lead.repo
                 if branch.name != lead.name and branch.name not in lead.includes:
                     lead.includes.append(branch.name)
                 break

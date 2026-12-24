@@ -16,7 +16,8 @@ days, stop here.
   repositories without a remote, and the latest "open" and "next" from its dev log.
 - **Start here:** at most three suggestions, one for each question below.
 - **Could be cleaned up:** branches that probably aren't needed any more, each with the reason.
-- **Hide:** any loose end can be hidden. It comes back by itself when it changes.
+- **Hide:** any loose end can be hidden. It comes back by itself when it changes: other commits,
+  another list of changed files, another status or another text.
 - **Quiet projects:** untouched for 14 days; folded away, never hidden without a count.
 
 ## Rules that always hold
@@ -48,10 +49,14 @@ A slot with nothing to show is left out. Hiding a suggestion moves the slot on t
 
 ## Could be cleaned up
 Listed with the reason, newest work left alone:
-- its work is in the main branch, and it is at least 7 days old;
+- its work is in the main branch, by the same proof as rule 3, and it is at least 7 days old;
 - its work is also in another unmerged branch, and it is at least 7 days old;
 - it isn't merged and nobody touched it for 30 days: look before deleting. It stays under "Not
   merged" too.
+
+Age counts from the last commit made on it, including an amend or rebase. If a branch's commits are
+in main but it also has merge commits of its own, the page says to check those, because git doesn't
+compare them. Equal titles and dates are never proof: an amended commit keeps both.
 
 A branch that is checked out in a folder says so, because git refuses to delete it.
 
@@ -60,7 +65,7 @@ A branch that is checked out in a folder says so, because git refuses to delete 
 |---|---|
 | Repository with no commits | Left out unless it has a log |
 | No main branch | The checked-out or only branch is used as main; with neither, it is named |
-| The only unmerged change is inside a merge commit | Not detected: listing these would flag finished branches |
+| The only unmerged change is inside a merge commit | Not under "Not merged", but its clean-up reason says to check its merges |
 | Repository with its own filter programs | Named; its uncommitted files aren't checked, as git would run them |
 | Log with no dates | Named as a log that couldn't be read |
 | Same date twice in a log | Both entries kept, one star |

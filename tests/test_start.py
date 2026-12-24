@@ -20,15 +20,15 @@ def picked(projects: list[dict[str, Any]], slot: str) -> list[str]:
 
 
 def test_what_could_be_lost_comes_in_order_of_risk() -> None:
-    only = [{"key": "k", "repo": "data"}]
-    old = [{"key": "k", "repo": "old-data"}]
     projects = [
-        project("few", unpushed=[{"commits": 1}]),
-        project("many", unpushed=[{"commits": 1}], branches=[branch("b", 4, "2026-12-25", 4)]),
-        project("alone", noRemote=only),
-        project("old", noRemote=old, unpushed=[{"commits": 99}], quiet=True),
+        project("app", unpushed=[{"key": "u", "commits": 1}], branches=[branch("b", 4, "", 3)]),
+        project("alone", noRemote=[{"key": "k", "repo": "data"}]),
+        project("old", noRemote=[{"key": "k", "repo": "old-data"}], quiet=True),
     ]
-    assert picked(projects, "Protect") == ["data", "many", "few", "old-data"]
+    assert picked(projects, "Protect") == ["data", "app", "old-data"]
+    # In parts, so the page can leave out the hidden ones.
+    unsaved = start_here(projects, TODAY)["Protect"][1]
+    assert unsaved["parts"] == [{"key": "u", "commits": 1}, {"key": "b", "commits": 3}]
 
 
 def test_the_biggest_branch_that_is_waiting_comes_first() -> None:
