@@ -1,0 +1,46 @@
+# Project log
+
+One page that shows what happened across all your projects, and what is still unfinished. It reads
+git and your dev logs, so there is nothing to fill in.
+
+- Each project is a thread, newest work at the top. A thread that stops low on the page has gone cold.
+- Each star is a day of work: bigger with more commits, flared if a dev log was written, with a
+  hollow ring if a branch from that day isn't merged. Choose one to read the log and the commits.
+- **Loose ends** lists branches not merged, commits not pushed, files not committed, and the latest
+  "open" and "next" from each dev log.
+
+It only reads your folders. It doesn't use the network, so "pushed" and "merged" are as of your last
+`git fetch`.
+
+## Run it
+
+You need git and [uv](https://docs.astral.sh/uv/). Once, copy `config.example.toml` to `config.toml`
+and set your folders and names. Then double-click `log.cmd`, or run:
+
+```
+uv run --locked python -X utf8 -m project_log --open
+```
+
+The page is written to `out/index.html`. It quotes your notes and is kept out of git: don't share it.
+
+Keys: `/` searches, the up and down arrows move between days, `Esc` goes back.
+
+## Dev logs it understands
+
+- A file such as `DEVLOG.md` or `Dev log.md` with a date in each entry's heading (`## 2026-12-25 - Title`),
+  or a list whose points start with a date.
+- A folder such as `Dev log/` with one file per day (`2026-12-25.md`).
+
+Inside an entry, sections named "Open" and "Next" feed the loose ends. A folder called `app-notes`
+belongs to the project `app`; other names can be joined under `[aliases]`.
+
+## Development
+
+```
+uv sync --locked
+uvx pre-commit install
+uv run pytest
+uv run ruff check . && uv run ruff format --check . && uv run mypy
+```
+
+The rules it follows are in [docs/spec.md](docs/spec.md).

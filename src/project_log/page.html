@@ -1,0 +1,572 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:">
+<title>Project log</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='-10 -10 20 20'%3E%3Cpath d='M0-9Q1.2-1.2 9 0Q1.2 1.2 0 9Q-1.2 1.2-9 0Q-1.2-1.2 0-9' fill='%23e8c98a'/%3E%3C/svg%3E">
+<style>
+:root {
+  color-scheme: dark;
+  --night: #131a2e;
+  --dusk: #1d2742;
+  --raised: #222d4b;
+  --line: #34416a;
+  --text: #dfe5f5;
+  --soft: #9daacb;
+  --lamp: #e8c98a;
+  --display: "Bahnschrift", "DIN Alternate", "Avenir Next", system-ui, sans-serif;
+  --body: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0; color: var(--text); background: var(--night);
+  font: 14px/1.5 var(--body);
+}
+#sky { position: fixed; inset: 0; width: 100%; height: 100%; z-index: -1; }
+button, input { font: inherit; color: inherit; }
+button { cursor: pointer; background: none; border: 0; padding: 0; text-align: left; }
+:focus-visible { outline: 2px solid var(--lamp); outline-offset: 2px; }
+.page { display: grid; grid-template-columns: minmax(0, 1fr) 420px; min-height: 100vh; }
+main { padding: 28px 28px 80px; min-width: 0; }
+
+h1 { font: 600 30px/1.15 var(--display); margin: 0 0 6px; }
+.summary { color: var(--soft); margin: 0 0 20px; max-width: 70ch; }
+.tools { display: flex; flex-wrap: wrap; gap: 10px 18px; align-items: center; margin-bottom: 18px; }
+.tools input {
+  background: var(--dusk); border: 1px solid var(--line); border-radius: 4px;
+  padding: 6px 10px; width: 230px;
+}
+.tools input::placeholder { color: var(--soft); }
+.range { display: flex; gap: 14px; }
+.range button, .plain { color: var(--soft); border-bottom: 2px solid transparent; padding: 3px 0; }
+.range button[aria-pressed="true"] { color: var(--text); border-color: var(--lamp); }
+.range button:hover, .plain:hover { color: var(--text); }
+.key { display: flex; flex-wrap: wrap; gap: 6px 20px; color: var(--soft); font-size: 13px; margin: 0 0 14px; }
+.key span { display: inline-flex; align-items: center; gap: 7px; }
+.key svg { width: 20px; height: 20px; flex: none; }
+
+.chart { position: relative; }
+.chart > svg { position: absolute; inset: 0; pointer-events: none; overflow: visible; }
+.row {
+  position: absolute; left: 0; right: 0; height: 32px; display: flex; align-items: center;
+  gap: 12px; border-radius: 4px; padding-right: 10px; white-space: nowrap;
+}
+.row:hover, .row.chosen { background: rgb(66 84 138 / .28); }
+.day { position: absolute; left: 0; width: 92px; color: var(--soft); font-family: var(--display); line-height: 32px; white-space: nowrap; }
+.day.today { color: var(--lamp); }
+.gap { position: absolute; color: var(--soft); font-size: 12px; line-height: 26px; opacity: .8; }
+.row b { font: 600 14px var(--display); color: var(--thread); flex: none; max-width: 210px; overflow: hidden; text-overflow: ellipsis; }
+.row .what { flex: 1; overflow: hidden; text-overflow: ellipsis; }
+.row .count { color: var(--soft); font-size: 12.5px; flex: none; }
+.row, .thread { transition: opacity .18s; }
+.away { opacity: .13; }
+.row.away:focus-visible { opacity: 1; }
+.thread path.line { fill: none; stroke: var(--thread); stroke-width: 1.4; stroke-opacity: .6; }
+.thread .lead { stroke: var(--thread); stroke-opacity: .13; }
+.thread .lead.chosen { stroke-opacity: .8; }
+.thread .ring { fill: var(--night); stroke: var(--thread); stroke-width: 1.5; }
+.thread .twig { fill: none; stroke: var(--thread); stroke-width: 1.2; }
+
+aside {
+  position: sticky; top: 0; height: 100vh; overflow-y: auto; padding: 28px 26px 60px;
+  background: var(--dusk); border-left: 1px solid var(--line);
+}
+aside h2 { font: 600 21px/1.2 var(--display); margin: 0 0 4px; }
+aside .note { color: var(--soft); margin: 0 0 18px; }
+.project { padding: 14px 0 16px; border-top: 1px solid var(--line); }
+.project h3, .project h3 button { font: 600 16px var(--display); color: var(--thread); margin: 0 0 6px; }
+.project h3 button { margin: 0; }
+.project h3 button:hover { text-decoration: underline; text-underline-offset: 3px; }
+.project dl { margin: 0; display: grid; grid-template-columns: 104px minmax(0, 1fr); gap: 5px 12px; }
+.project dt { color: var(--soft); }
+.project dd { margin: 0; overflow-wrap: anywhere; }
+.project dd small { color: var(--soft); font-size: 12.5px; }
+.project dd > div + div { margin-top: 4px; }
+details summary { cursor: pointer; color: var(--soft); }
+details summary:hover { color: var(--text); }
+.trouble { color: var(--soft); border-top: 1px solid var(--line); padding-top: 14px; overflow-wrap: anywhere; }
+
+.nav { display: flex; gap: 16px; flex-wrap: wrap; margin-bottom: 18px; }
+.nav span { color: var(--soft); }
+.nav button { color: var(--lamp); }
+.nav button:hover:not(:disabled) { text-decoration: underline; text-underline-offset: 3px; }
+.nav button:disabled { color: var(--soft); opacity: .5; cursor: default; }
+.entry { border-top: 1px solid var(--line); padding: 14px 0 6px; overflow-wrap: anywhere; }
+.entry h3 { font: 600 16px/1.3 var(--display); margin: 0 0 8px; }
+.entry h4 { font: 600 14px var(--display); color: var(--soft); margin: 12px 0 4px; }
+.entry h4.open, .entry h4.next { color: var(--lamp); }
+.entry p { margin: 0 0 8px; }
+.entry ul { margin: 0 0 8px; padding-left: 18px; }
+.entry li { margin-bottom: 4px; }
+.entry li.sub { margin-left: 16px; }
+.entry pre { overflow-x: auto; background: var(--night); padding: 8px 10px; border-radius: 4px; }
+code, pre { font: 12.5px/1.5 "Cascadia Mono", Consolas, monospace; }
+.commits { list-style: none; margin: 0; padding: 0; }
+.commits li { display: grid; grid-template-columns: 46px minmax(0, 1fr); margin-bottom: 5px; }
+.commits time { color: var(--soft); font-variant-numeric: tabular-nums; }
+.empty { color: var(--soft); padding: 30px 0; }
+
+@media (max-width: 1100px) { .page { grid-template-columns: minmax(0, 1fr) 350px; } .key { display: none; } }
+@media (max-width: 820px) {
+  .page { display: block; }
+  main { padding: 20px 14px 30px; }
+  aside { position: static; height: auto; border-left: 0; }
+  aside.detail { position: fixed; inset: 30vh 0 0; height: auto; border-top: 2px solid var(--lamp); }
+  .row .count { display: none; }
+  .day { width: 62px; font-size: 12.5px; }
+  .row b { max-width: 110px; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .rising path.line { stroke-dasharray: 1; animation: rise .9s cubic-bezier(.3, 0, .2, 1) both; }
+  .rising .star { animation: light .5s .55s both; }
+  @keyframes rise { from { stroke-dashoffset: -1; } to { stroke-dashoffset: 0; } }
+  @keyframes light { from { opacity: 0; } }
+}
+@media (prefers-reduced-motion: reduce) { .row, .thread { transition: none; } }
+</style>
+</head>
+<body>
+<canvas id="sky" aria-hidden="true"></canvas>
+<div class="page">
+  <main>
+    <h1>Project log</h1>
+    <p class="summary" id="summary"></p>
+    <div class="tools">
+      <input id="search" type="search" placeholder="Search projects and work" aria-label="Search projects and work">
+      <div class="range" id="range" role="group" aria-label="How far back"></div>
+      <button class="plain" id="quiet" aria-pressed="false"></button>
+    </div>
+    <p class="key">
+      <span><svg viewBox="-10 -10 20 20"><circle r="3" fill="#dfe5f5"/></svg>A day of work, bigger with more commits</span>
+      <span><svg viewBox="-10 -10 20 20"><path d="M0-9Q1-1 9 0Q1 1 0 9Q-1 1-9 0Q-1-1 0-9" fill="#dfe5f5"/></svg>Dev log written</span>
+      <span><svg viewBox="-10 -10 20 20"><circle r="4" fill="none" stroke="#dfe5f5" stroke-width="1.5"/></svg>Branch not merged</span>
+    </p>
+    <div class="chart" id="chart"></div>
+  </main>
+  <aside id="panel" aria-live="polite"></aside>
+</div>
+<script>
+"use strict";
+const DATA = /*DATA*/null;
+
+const $ = id => document.getElementById(id);
+const SVG = "http://www.w3.org/2000/svg";
+function el(tag, props = {}, ...children) {
+  const node = document.createElement(tag);
+  for (const [key, value] of Object.entries(props)) {
+    if (key === "class") node.className = value;
+    else if (key.startsWith("on")) node.addEventListener(key.slice(2), value);
+    else if (key === "thread") node.style.setProperty("--thread", value);
+    else node.setAttribute(key, value);
+  }
+  node.append(...children.filter(child => child !== null));
+  return node;
+}
+function svg(tag, props = {}, ...children) {
+  const node = document.createElementNS(SVG, tag);
+  for (const [key, value] of Object.entries(props)) {
+    if (key === "thread") node.style.setProperty("--thread", value);
+    else node.setAttribute(key, value);
+  }
+  node.append(...children);
+  return node;
+}
+const plural = (n, one, many = one + "s") => `${n} ${n === 1 ? one : many}`;
+
+// Dates are plain days, so they are handled in UTC and never shift.
+const dayNumber = day => Date.parse(day + "T00:00:00Z") / 864e5;
+const sinceToday = day => dayNumber(DATA.today) - dayNumber(day);
+function dayName(day, long = false) {
+  const ago = sinceToday(day);
+  if (ago === 0) return "Today";
+  if (ago === 1) return "Yesterday";
+  return new Date(day + "T00:00:00Z").toLocaleDateString("en-GB", {
+    timeZone: "UTC", weekday: long ? "long" : "short", day: "numeric", month: long ? "long" : "short",
+  });
+}
+// The same name inside a sentence.
+const midway = day => dayName(day).replace(/^(Today|Yesterday)$/, name => name.toLowerCase());
+
+// Active projects come first, so the ones seen together get hues far apart.
+[...DATA.projects].sort((a, b) => a.quiet - b.quiet || (a.id < b.id ? -1 : 1)).forEach((project, i) => {
+  project.colour = `oklch(0.82 0.13 ${Math.round(i * 137.5) % 360})`;
+  project.phase = i * 1.7;
+});
+
+const state = { range: 30, showQuiet: false, search: "", follow: null, chosen: null };
+let rows = [];
+
+const unmark = text => text
+  .replace(/\[\[(?:[^\]|]*\|)?([^\]]+)\]\]/g, "$1")
+  .replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1")
+  .replace(/\*\*|`/g, "");
+
+function headline(day) {
+  for (const entry of day.log) if (entry.title) return unmark(entry.title);
+  const topic = day.log.flatMap(e => e.sections).find(s => s.kind === "other" && s.label);
+  if (topic) return unmark(topic.label);
+  const commit = day.commits.find(c => !c.subject.startsWith("Merge ")) ?? day.commits[0];
+  if (commit) return commit.subject;
+  const text = day.log.flatMap(e => e.sections).map(s => s.text).find(t => t.trim()) ?? "Dev log";
+  return unmark(text.trim().split("\n")[0].replace(/^[-*]\s+/, ""));
+}
+
+const shown = project => state.showQuiet || !project.quiet;
+
+function findRows() {
+  const found = [];
+  for (const project of DATA.projects.filter(shown)) {
+    for (const [day, work] of Object.entries(project.days)) {
+      if (sinceToday(day) >= state.range) continue;
+      found.push({
+        project, day, work, title: headline(work),
+        time: work.commits[0]?.time ?? "",
+        branches: project.branches.filter(b => b.day === day),
+        text: [project.name, headline(work), ...work.commits.map(c => c.subject),
+          ...work.log.flatMap(e => [e.title, ...e.sections.flatMap(s => [s.label, s.text])])]
+          .join("\n").toLowerCase(),
+      });
+    }
+  }
+  return found.sort((a, b) =>
+    a.day !== b.day ? (a.day < b.day ? 1 : -1)
+      : a.time !== b.time ? (a.time < b.time ? 1 : -1) : a.project.id < b.project.id ? -1 : 1);
+}
+
+const isAway = row =>
+  (state.follow && row.project.id !== state.follow) || !row.text.includes(state.search);
+
+const ROW = 32;
+function drawChart(rising) {
+  const chart = $("chart");
+  chart.replaceChildren();
+  rows = findRows();
+  if (!rows.length) {
+    chart.style.height = "auto";
+    chart.append(el("p", { class: "empty" }, "No work in this period. Choose a longer one above."));
+    return;
+  }
+  // Newest work sits beside the text, older threads further left.
+  const lanes = [...new Set(rows.map(row => row.project))].reverse();
+  const small = innerWidth <= 820;
+  const left = small ? 66 : 104;
+  const step = Math.min(small ? 9 : 26, (small ? 80 : 420) / lanes.length);
+  const textAt = left + lanes.length * step + (small ? 14 : 26);
+  const xAt = (project, y) =>
+    left + (lanes.indexOf(project) + .5) * step + Math.sin(y / 90 + project.phase) * step * .16;
+
+  let y = 0, previous = null;
+  for (const row of rows) {
+    if (row.day !== previous) {
+      const missed = previous ? dayNumber(previous) - dayNumber(row.day) - 1 : 0;
+      if (previous) y += 10;
+      if (missed > 0) {
+        chart.append(el("div", { class: "gap", style: `top:${y}px;left:${textAt}px` },
+          `${plural(missed, "day")} with nothing recorded`));
+        y += 26;
+      }
+      chart.append(el("div", { class: "day" + (row.day === DATA.today ? " today" : ""), style: `top:${y}px` },
+        small ? dayName(row.day).replace(/^\w{3} (?=\d)/, "") : dayName(row.day)));
+      previous = row.day;
+    }
+    row.y = y + ROW / 2;
+    row.x = xAt(row.project, row.y);
+    y += ROW;
+  }
+  const height = y + 30;
+  chart.style.height = height + "px";
+
+  const sky = svg("svg", { width: "100%", height, "aria-hidden": "true" });
+  if (rising) sky.setAttribute("class", "rising");
+  const defs = svg("defs");
+  sky.append(defs);
+  lanes.forEach((project, lane) => {
+    const own = rows.filter(row => row.project === project);
+    defs.append(svg("radialGradient", { id: "glow" + lane },
+      svg("stop", { offset: "0", "stop-color": project.colour, "stop-opacity": ".55" }),
+      svg("stop", { offset: "1", "stop-color": project.colour, "stop-opacity": "0" })));
+    const group = svg("g", { class: "thread", thread: project.colour });
+    // The line stops at the last day of work, and runs on down if there is older work.
+    const older = Object.keys(project.days).some(day => sinceToday(day) >= state.range)
+      || project.last < own.at(-1).day;
+    const top = own[0].y, bottom = older ? height : own.at(-1).y;
+    if (bottom > top) {
+      let path = "";
+      for (let at = bottom; at > top; at -= 10) path += `${path ? "L" : "M"}${xAt(project, at).toFixed(1)} ${at}`;
+      group.append(svg("path", { class: "line", pathLength: 1, d: `${path}L${own[0].x.toFixed(1)} ${top}` }));
+    }
+    for (const row of own) {
+      const size = Math.min(2.2 + Math.sqrt(row.work.commits.length) * .75, 7);
+      row.lead = svg("line", { class: "lead", x1: row.x, x2: textAt - 6, y1: row.y, y2: row.y });
+      const star = svg("g", { class: "star" }, row.lead,
+        svg("circle", { cx: row.x, cy: row.y, r: size * 3.2, fill: `url(#glow${lane})` }));
+      if (row.branches.length) {
+        const bx = row.x + Math.max(step * .42, 7), by = row.y - 11;
+        star.append(
+          svg("path", { class: "twig", d: `M${row.x} ${row.y}Q${bx} ${row.y} ${bx} ${by}` }),
+          svg("circle", { class: "ring", cx: bx, cy: by, r: 3.2 }));
+      }
+      if (row.work.log.length) {
+        const f = size * 2.3, n = size * .3;
+        star.append(svg("path", { fill: "#f4f6ff", transform: `translate(${row.x} ${row.y})`,
+          d: `M0 ${-f}Q${n} ${-n} ${f} 0Q${n} ${n} 0 ${f}Q${-n} ${n} ${-f} 0Q${-n} ${-n} 0 ${-f}` }));
+      }
+      star.append(svg("circle", { cx: row.x, cy: row.y, r: size * .8, fill: "#f4f6ff" }));
+      group.append(star);
+      row.star = star;
+    }
+    sky.append(group);
+  });
+  for (const row of rows) {
+    const n = row.work.commits.length;
+    row.button = el("button", {
+      class: "row", style: `top:${row.y - ROW / 2}px;padding-left:${textAt}px`, thread: row.project.colour,
+      "aria-label": `${row.project.name}, ${dayName(row.day, true)}: ${row.title}`,
+      onclick: () => choose(row),
+    }, el("b", {}, row.project.name), el("span", { class: "what" }, row.title),
+      el("span", { class: "count" }, n ? plural(n, "commit") : "log only"));
+    chart.append(row.button);
+  }
+  chart.append(sky);
+  paint();
+}
+
+function paint() {
+  for (const row of rows) {
+    const chosen = state.chosen?.project === row.project && state.chosen.day === row.day;
+    row.button.classList.toggle("away", isAway(row));
+    row.button.classList.toggle("chosen", chosen);
+    row.button.setAttribute("aria-pressed", chosen);
+    row.star.style.opacity = isAway(row) ? .13 : "";
+    row.lead.classList.toggle("chosen", chosen);
+  }
+  document.querySelectorAll(".thread").forEach(group => {
+    const own = rows.filter(row => group.contains(row.star));
+    const line = group.querySelector(".line");
+    if (line) line.style.strokeOpacity = own.every(isAway) ? .08 : "";
+  });
+}
+
+function choose(row) {
+  state.chosen = row;
+  drawPanel();
+  paint();
+}
+function follow(project) {
+  state.follow = state.follow === project.id ? null : project.id;
+  if (state.follow && project.quiet && !state.showQuiet) { state.showQuiet = true; drawTools(); drawChart(); }
+  drawPanel();
+  paint();
+}
+
+// Notes are shown as text only. Nothing in them becomes markup.
+function inline(text) {
+  const parts = [];
+  for (const piece of text.split(/(`[^`]+`|\*\*[^*]+\*\*)/)) {
+    if (piece.length > 2 && piece.startsWith("`")) parts.push(el("code", {}, piece.slice(1, -1)));
+    else if (piece.length > 4 && piece.startsWith("**")) parts.push(el("strong", {}, unmark(piece)));
+    else if (piece) parts.push(unmark(piece));
+  }
+  return parts;
+}
+function prose(text) {
+  const out = [];
+  let list = null, para = null, code = null;
+  for (const line of text.split("\n")) {
+    if (line.trim().startsWith("```")) {
+      if (code) code = null;
+      else out.push(code = el("pre"));
+      list = para = null;
+    } else if (code) {
+      code.append(line + "\n");
+    } else if (!line.trim()) {
+      para = null;
+    } else {
+      const bullet = line.match(/^(\s*)(?:[-*+]|\d+[.)])\s+(.*)$/);
+      if (bullet) {
+        if (!list) out.push(list = el("ul"));
+        const box = bullet[2].replace(/^\[ \]\s*/, "☐ ").replace(/^\[[xX]\]\s*/, "☑ ");
+        list.append(el("li", bullet[1].length > 1 ? { class: "sub" } : {}, ...inline(box)));
+        para = null;
+      } else if (list && /^\s/.test(line)) {
+        list.lastChild.append(" ", ...inline(line.trim()));
+      } else {
+        list = null;
+        if (para) para.append(" ", ...inline(line.trim()));
+        else out.push(para = el("p", {}, ...inline(line.trim())));
+      }
+    }
+  }
+  return out;
+}
+
+function drawDetail(row) {
+  const { project, day, work } = row;
+  const days = Object.keys(project.days).sort();
+  const at = days.indexOf(day);
+  const go = to => {
+    const target = rows.find(r => r.project === project && r.day === to);
+    if (target) { target.button.scrollIntoView({ block: "nearest" }); choose(target); }
+    else choose({ project, day: to, work: project.days[to] });
+  };
+  const nav = el("div", { class: "nav" },
+    el("button", { onclick: () => { state.chosen = null; drawPanel(); paint(); } }, "Back to loose ends"),
+    el("button", { onclick: () => follow(project) },
+      state.follow === project.id ? "Show all threads" : "Show only this thread"));
+  const older = el("button", { onclick: () => go(days[at - 1]) }, "Older day");
+  const newer = el("button", { onclick: () => go(days[at + 1]) }, "Newer day");
+  older.disabled = at <= 0;
+  newer.disabled = at >= days.length - 1;
+
+  const parts = [nav, el("h2", { style: `color:${project.colour}` }, project.name),
+    el("div", { class: "nav" }, el("span", {}, dayName(day, true)), older, newer)];
+  for (const entry of work.log) {
+    const box = el("section", { class: "entry" }, el("h3", {}, entry.title ? unmark(entry.title) : "Dev log"));
+    for (const section of entry.sections) {
+      if (section.label) box.append(el("h4", { class: section.kind }, unmark(section.label)));
+      box.append(...prose(section.text));
+    }
+    parts.push(box);
+  }
+  if (work.commits.length) {
+    parts.push(el("section", { class: "entry" }, el("h3", {}, plural(work.commits.length, "commit")),
+      el("ul", { class: "commits" }, ...work.commits.map(c =>
+        el("li", {}, el("time", {}, c.time), el("span", {}, c.subject))))));
+  }
+  return parts;
+}
+
+const hasLooseEnds = p => p.branches.length || p.unpushed.length || p.dirty.length
+  || p.noRemote.length || p.open || p.next;
+
+function looseEnds(project) {
+  const list = el("dl");
+  const add = (label, items) => items.length &&
+    list.append(el("dt", {}, label), el("dd", {}, ...items.map(item => el("div", {}, ...item))));
+  const points = found => {
+    const items = found.items.map(text => inline(text));
+    const head = [el("small", {}, `from ${midway(found.day)}`)];
+    if (items.length <= 3) return [...items, head];
+    return [...items.slice(0, 2), [el("details", {}, el("summary", {}, `${items.length - 2} more`),
+      ...items.slice(2).map(item => el("div", {}, ...item)))], head];
+  };
+  if (project.next) add("Next", points(project.next));
+  if (project.open) add("Open", points(project.open));
+  add("Not merged", project.branches.map(b => {
+    const facts = [plural(b.commits, "commit"), midway(b.day)];
+    if (b.unpushed) facts.push(b.unpushed === b.commits ? "not pushed" : `${b.unpushed} not pushed`);
+    if (b.includes.length) facts.push(`also covers ${b.includes.join(", ")}`);
+    return [b.name, " ", el("small", {}, facts.join(", "))];
+  }));
+  add("Not pushed", project.unpushed.map(u =>
+    [`${plural(u.commits, "commit")} on ${u.branch} `, el("small", {}, `in ${u.repo}`)]));
+  add("Not committed", project.dirty.map(d =>
+    [plural(d.files, "file") + " ", el("small", {}, `in ${d.folder}`)]));
+  add("No remote", project.noRemote.map(name => [name, " ", el("small", {}, "exists only on this PC")]));
+  return el("section", { class: "project", thread: project.colour },
+    el("h3", {}, el("button", { onclick: () => follow(project), "aria-pressed": state.follow === project.id,
+      title: "Show only this thread" }, project.name)), list);
+}
+
+function drawPanel() {
+  const panel = $("panel");
+  panel.classList.toggle("detail", Boolean(state.chosen));
+  panel.scrollTop = 0;
+  if (state.chosen) { panel.replaceChildren(...drawDetail(state.chosen)); return; }
+  const all = DATA.projects.filter(p => hasLooseEnds(p) && (!state.follow || p.id === state.follow));
+  const active = all.filter(p => !p.quiet), quiet = all.filter(p => p.quiet);
+  const parts = [el("h2", {}, "Loose ends"),
+    el("p", { class: "note" }, "What each project still has waiting. Pushed and merged as of your last fetch.")];
+  if (state.follow) parts.push(el("div", { class: "nav" }, el("button", { onclick: () =>
+    follow(DATA.projects.find(p => p.id === state.follow)) }, "Show all threads")));
+  if (!all.length) parts.push(el("p", { class: "empty" }, "Nothing waiting here."));
+  parts.push(...active.map(looseEnds));
+  if (quiet.length) parts.push(state.follow ? looseEnds(quiet[0]) : el("details", { class: "project" },
+    el("summary", {}, `${plural(quiet.length, "quiet project")} with loose ends`), ...quiet.map(looseEnds)));
+  if (DATA.problems.length) parts.push(el("details", { class: "trouble" },
+    el("summary", {}, `Couldn't read ${plural(DATA.problems.length, "item")}`),
+    ...DATA.problems.map(problem => el("p", {}, problem))));
+  panel.replaceChildren(...parts);
+}
+
+function drawTools() {
+  $("range").replaceChildren(...[14, 30, 90].filter(n => n < DATA.days).concat(DATA.days).map(n =>
+    el("button", { "aria-pressed": state.range === n, onclick: () => {
+      state.range = n; drawTools(); drawChart();
+    } }, `${n} days`)));
+  const quiet = DATA.projects.filter(p => p.quiet).length;
+  $("quiet").hidden = !quiet;
+  $("quiet").textContent = state.showQuiet ? "Hide quiet projects" : `Show ${plural(quiet, "quiet project")}`;
+  $("quiet").setAttribute("aria-pressed", state.showQuiet);
+}
+
+function drawSummary() {
+  const active = DATA.projects.filter(p => !p.quiet);
+  const total = of => active.reduce((sum, p) => sum + of(p), 0);
+  const waiting = [
+    [total(p => p.branches.length), n => `${plural(n, "branch", "branches")} not merged`],
+    [active.filter(p => p.unpushed.length || p.branches.some(b => b.unpushed)).length,
+      n => `${plural(n, "project")} with commits not pushed`],
+    [active.filter(p => p.dirty.length).length, n => `${plural(n, "project")} with files not committed`],
+  ].filter(([n]) => n).map(([n, say]) => say(n));
+  $("summary").textContent = `${plural(active.length, "active project")} in the last ${DATA.quietAfter} days`
+    + (waiting.length ? `: ${waiting.join(", ")}.` : ", with nothing waiting.")
+    + ` Built on ${DATA.today} at ${DATA.builtAt}.`;
+}
+
+// The faint stars behind the page: one for each commit in the period it holds.
+function drawSky() {
+  const canvas = $("sky"), scale = devicePixelRatio || 1;
+  canvas.width = innerWidth * scale;
+  canvas.height = innerHeight * scale;
+  const pen = canvas.getContext("2d");
+  let seed = 7;
+  const random = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  for (const project of DATA.projects) {
+    pen.fillStyle = project.colour;
+    const commits = Object.values(project.days).reduce((sum, day) => sum + day.commits.length, 0);
+    for (let i = 0; i < commits; i++) {
+      pen.globalAlpha = .08 + random() * .34;
+      pen.beginPath();
+      pen.arc(random() * canvas.width, random() * canvas.height, (.4 + random() * .6) * scale, 0, 7);
+      pen.fill();
+    }
+  }
+}
+
+state.range = Math.min(state.range, DATA.days);
+$("search").addEventListener("input", event => {
+  state.search = event.target.value.trim().toLowerCase();
+  paint();
+});
+$("quiet").addEventListener("click", () => { state.showQuiet = !state.showQuiet; drawTools(); drawChart(); });
+addEventListener("keydown", event => {
+  const typing = event.target === $("search");
+  if (event.key === "/" && !typing) { event.preventDefault(); $("search").focus(); }
+  if (event.key === "Escape") {
+    if (state.chosen) state.chosen = null; else state.follow = null;
+    drawPanel(); paint();
+  }
+  const move = { ArrowDown: 1, ArrowUp: -1 }[event.key];
+  const at = rows.findIndex(row => row.button === document.activeElement);
+  if (move && at >= 0) {
+    event.preventDefault();
+    let to = at + move;
+    while (rows[to] && isAway(rows[to])) to += move;
+    rows[to]?.button.focus();
+  }
+});
+let resizing, width = innerWidth;
+addEventListener("resize", () => {
+  clearTimeout(resizing);
+  resizing = setTimeout(() => {
+    drawSky();
+    if (innerWidth !== width) { width = innerWidth; drawChart(); }
+  }, 120);
+});
+drawSky(); drawSummary(); drawTools(); drawPanel(); drawChart(true);
+</script>
+</body>
+</html>
