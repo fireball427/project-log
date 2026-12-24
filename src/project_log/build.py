@@ -9,7 +9,19 @@ from typing import Any
 
 from .config import Config
 from .devlogs import NEXT, OPEN, Entry, latest, parse_log, valid_day
-from .gitrepos import Commit, GitError, Repo, common_dir, find_places, read_repo
+from .gitrepos import (
+    Branch,
+    Commit,
+    GitError,
+    History,
+    Mark,
+    Repo,
+    common_dir,
+    find_places,
+    group_branches,
+    plain_remote,
+    read_repo,
+)
 
 # Folders that only hold notes inside a project, so they never name one.
 GENERIC = {"vault", "docs", "doc", "notes"}
@@ -39,29 +51,69 @@ def unique_commits(commits: list[Commit]) -> list[Commit]:
 
 
 def join_clones(repos: list[Repo]) -> dict[Path, str]:
-    """Names each repository's project. Clones of one remote share a name and what they know:
+    """Names each repository's project, and settles what is unfinished across its clones:
     work merged or pushed in one clone isn't unfinished in another."""
-    called = {repo.path: repo.name for repo in repos}
-    by_remote: dict[str, list[Repo]] = {}
+    by_path = {plain_remote(str(repo.path)): repo for repo in repos}
+
+    def home(repo: Repo) -> str:
+        """The remote, or the folder of the repository this one was cloned from."""
+        at, seen = plain_remote(str(repo.path)), set[str]()
+        while at in by_path and by_path[at].remote and at not in seen:
+            seen.add(at)
+            at = by_path[at].remote
+        return at
+
+    groups: dict[str, list[Repo]] = {}
     for repo in repos:
-        if repo.remote:
-            by_remote.setdefault(repo.remote, []).append(repo)
-    for remote, clones in by_remote.items():
-        if len(clones) == 1:
-            continue
-        in_main = set().union(*(c.in_main for c in clones))
-        on_remote = set().union(*(c.on_remote for c in clones))
-        listed: set[str] = set()
+        groups.setdefault(home(repo), []).append(repo)
+    called = {}
+    for place, clones in groups.items():
+        history = History()
         for clone in clones:
-            called[clone.path] = remote.split("/")[-1]
+            called[clone.path] = clone.name if len(clones) == 1 else place.split("/")[-1]
+            history.parents |= clone.history.parents
+            history.tree |= clone.history.tree
+            history.mark |= clone.history.mark
+        in_main = set().union(*(clone.in_main for clone in clones))
+        on_remote = set().union(*(clone.on_remote for clone in clones))
+        main_marks = {history.mark[commit] for commit in in_main if commit in history.mark}
+
+        def unfinished(
+            branch: Branch,
+            history: History = history,
+            in_main: set[str] = in_main,
+            main_marks: set[Mark] = main_marks,
+        ) -> bool:
+            return not (
+                branch.tip in in_main
+                or history.files_in_main(branch.tip, in_main)
+                or all(history.mark[commit] in main_marks for commit in branch.new)
+            )
+
+        left = [b for clone in clones for b in clone.branches]
+        if len(clones) > 1:
+            left = [b for b in left if unfinished(b)]
+        leads = {id(b) for b in group_branches(left, history, in_main)}
+        for clone in clones:
+            clone.branches = sorted(
+                (b for b in clone.branches if id(b) in leads),
+                key=lambda b: (b.day, b.name),
+                reverse=True,
+            )
             clone.base_unpushed -= on_remote
-            clone.branches = [
-                b for b in clone.branches if b.tip not in in_main and b.tip not in listed
-            ]
-            listed |= {b.tip for b in clone.branches}
             for branch in clone.branches:
-                branch.unpushed = len(branch.new - on_remote)
+                branch.unpushed = len(branch.new - on_remote) if clone.remote else 0
     return called
+
+
+def merge_copies(copies: list[list[Entry]]) -> list[Entry]:
+    """One log as it stands in several worktrees. The copy with the newest entry leads, and the
+    others add the entries it lacks."""
+    merged: list[Entry] = []
+    for entries in sorted(copies, key=lambda c: max((e.day for e in c), default=""), reverse=True):
+        known = {(e.day, e.title) for e in merged}
+        merged += [e for e in entries if (e.day, e.title) not in known]
+    return sorted(merged, key=lambda e: e.day, reverse=True)
 
 
 def read_log(path: Path) -> list[Entry]:
@@ -107,6 +159,7 @@ def collect(config: Config, today: date, say: Callable[[str], None] = print) -> 
 
     problems += [result for result in results.values() if isinstance(result, str)]
     found = [result for result in results.values() if isinstance(result, Repo)]
+    problems += [f"{repo.path}: {problem}" for repo in found for problem in repo.problems]
     called = join_clones(found)
     repos: dict[str, list[Repo]] = {}
     for repo in found:
@@ -117,8 +170,8 @@ def collect(config: Config, today: date, say: Callable[[str], None] = print) -> 
 
     logs: dict[str, list[Entry]] = {}
     names: dict[str, str] = {}
-    # A log tracked in git appears once per worktree. Only the newest copy counts.
-    copies: dict[tuple[Path, Path], Path] = {}
+    # A log tracked in git appears once per worktree.
+    places: dict[tuple[Path, Path], list[Path]] = {}
     for path in log_paths:
         owner = next((p for p in path.parents if p in commons), None)
         common = commons[owner] if owner else ""
@@ -128,23 +181,25 @@ def collect(config: Config, today: date, say: Callable[[str], None] = print) -> 
             spot = common, path.relative_to(owner)
         else:
             spot = path, Path()
-        if spot not in copies or path.stat().st_mtime > copies[spot].stat().st_mtime:
-            copies[spot] = path
-    for (place, _), path in copies.items():
+        places.setdefault(spot, []).append(path)
+    for (place, _), paths in places.items():
         home = results.get(place)
+        path = paths[0]
         if isinstance(home, Repo):
             name = called[home.path]
         else:
             name = next((p.name for p in path.parents if p.name.lower() not in GENERIC), path.name)
         try:
-            entries = read_log(path)
+            # The last one edited leads when two copies are equally new.
+            paths.sort(key=lambda p: p.stat().st_mtime, reverse=True)
+            entries = merge_copies([read_log(copy) for copy in paths])
         except OSError as error:
             problems.append(f"{path}: {error.strerror or error}")
             continue
         ahead = [e for e in entries if e.day > today.isoformat()]
         if ahead:
             problems.append(f"{path}: left out {len(ahead)} entries dated in the future")
-        entries = [e for e in entries if e not in ahead]
+        entries = [e for e in entries if e.day <= today.isoformat()]
         if not entries and not ahead:
             problems.append(f"{path}: no dated entries found")
         if entries:
@@ -181,11 +236,15 @@ def _project(
 ) -> dict[str, Any]:
     entries = sorted(entries, key=lambda e: e.day, reverse=True)
     commits = unique_commits([c for repo in repos for c in repo.commits])
-    code = [r for r in repos if not re.search(r"[ _-]notes$", r.name, re.IGNORECASE)]
+    code = [r for r in repos if r.commits and not re.search(r"[ _-]notes$", r.name, re.IGNORECASE)]
     if code:
         name = called[max(code, key=lambda r: max(c.when for c in r.commits)).path]
     else:
-        name = log_name if entries else re.sub(r"[ _-]notes$", "", repos[0].name, flags=re.I)
+        name = (
+            log_name
+            if entries or not repos
+            else re.sub(r"[ _-]notes$", "", repos[0].name, flags=re.I)
+        )
 
     days: dict[str, dict[str, Any]] = {}
     for commit in commits:

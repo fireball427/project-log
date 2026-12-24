@@ -76,6 +76,11 @@ def test_bold_label_with_a_note_behind_it() -> None:
     assert latest(entries, NEXT) == ("2026-12-24", ["go"])
 
 
+def test_a_date_inside_a_deeper_heading_starts_nothing() -> None:
+    entries = parse_log("## 2026-12-24\n### Next (by 2026-12-30)\n- ship\n")
+    assert latest(entries, NEXT) == ("2026-12-24", ["ship"])
+
+
 def test_section_names() -> None:
     assert section_kind("Left / next") == NEXT
     assert section_kind("Open problems") == OPEN

@@ -92,7 +92,9 @@ def parse_log(text: str, file_day: str | None = None) -> list[Entry]:
             if heading:
                 level, label = len(heading[1]), heading[2]
                 dated = _dated(label)
-                if not file_day and dated:
+                # A date inside a deeper heading, as in "Next (by 2026-12-30)", starts nothing.
+                deeper = entry is not None and level > entry_level
+                if not file_day and dated and not (deeper and not label.startswith(dated[0])):
                     start(*dated, level)
                     continue
                 if not file_day and entry and level <= entry_level:

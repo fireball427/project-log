@@ -36,7 +36,9 @@ ring. Loose ends lists `basket`, plus Monday's "next".
 | Case | Result |
 |---|---|
 | Repository with no commits | Left out unless it has a log |
-| No main branch | The checked-out branch is used as main |
+| No main branch | The checked-out or only branch is used as main; with neither, it is named |
+| The only unmerged change is inside a merge commit | Not detected: listing these would flag finished branches |
+| Repository with its own filter programs | Named; its uncommitted files aren't checked, as git would run them |
 | Log with no dates | Named as a log that couldn't be read |
 | Same date twice in a log | Both entries kept, one star |
 | Oldest-first and newest-first logs | Order is worked out from the dates |

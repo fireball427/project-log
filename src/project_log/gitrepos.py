@@ -5,6 +5,7 @@ import re
 import subprocess
 from collections.abc import Iterable
 from dataclasses import dataclass, field
+from datetime import datetime
 from fnmatch import fnmatch
 from pathlib import Path
 
@@ -39,25 +40,14 @@ class Branch:
 
 
 @dataclass
-class Repo:
-    name: str
-    path: Path
-    remote: str = ""  # origin's address, or any other remote's
-    commits: list[Commit] = field(default_factory=list)
-    base: str = ""
-    branches: list[Branch] = field(default_factory=list)
-    base_unpushed: set[str] = field(default_factory=set)
-    in_main: set[str] = field(default_factory=set)
-    on_remote: set[str] = field(default_factory=set)
-    dirty: list[tuple[str, int]] = field(default_factory=list)
-
-
-@dataclass
 class Ref:
     commit: str
     day: str
     points_to: str  # for origin/HEAD: the branch it names
     checked_out: bool
+
+
+Mark = tuple[datetime, str]
 
 
 class History:
@@ -66,6 +56,8 @@ class History:
     def __init__(self) -> None:
         self.parents: dict[str, list[str]] = {}
         self.tree: dict[str, str] = {}
+        # A rebased or cherry-picked copy keeps its author time and subject.
+        self.mark: dict[str, Mark] = {}
 
     def reachable(self, tips: Iterable[str]) -> set[str]:
         seen: set[str] = set()
@@ -76,6 +68,28 @@ class History:
                 seen.add(commit)
                 todo += self.parents.get(commit, [])
         return seen
+
+    def files_in_main(self, tip: str, in_main: set[str]) -> bool:
+        """Whether main reached exactly these files by another route, such as a squash. Main's
+        commits below the branch don't count: a revert has the files of one of those."""
+        later = in_main - self.reachable([tip])
+        return any(self.tree.get(commit) == self.tree[tip] for commit in later)
+
+
+@dataclass
+class Repo:
+    name: str
+    path: Path
+    remote: str = ""  # origin's address, or any other remote's
+    history: History = field(default_factory=History)
+    commits: list[Commit] = field(default_factory=list)
+    base: str = ""
+    branches: list[Branch] = field(default_factory=list)
+    base_unpushed: set[str] = field(default_factory=set)
+    in_main: set[str] = field(default_factory=set)
+    on_remote: set[str] = field(default_factory=set)
+    dirty: list[tuple[str, int]] = field(default_factory=list)
+    problems: list[str] = field(default_factory=list)
 
 
 def git(repo: Path, *args: str) -> str:
@@ -90,6 +104,8 @@ def git(repo: Path, *args: str) -> str:
             errors="replace",
             stdin=subprocess.DEVNULL,
             timeout=TIMEOUT,
+            # A partial clone would otherwise download what it lacks.
+            env=os.environ | {"GIT_NO_LAZY_FETCH": "1"},
         )
     except subprocess.TimeoutExpired as error:
         raise GitError(f"git {args[0]} took over {TIMEOUT} seconds") from error
@@ -101,7 +117,8 @@ def git(repo: Path, *args: str) -> str:
 
 
 def lines(repo: Path, *args: str) -> list[str]:
-    return git(repo, *args).splitlines()
+    # Not splitlines(), which also splits at characters a commit subject may contain.
+    return [line for line in git(repo, *args).split("\n") if line]
 
 
 def find_places(
@@ -127,7 +144,9 @@ def find_places(
             if child.is_symlink() or child.is_junction():
                 continue
             is_folder = child.is_dir()
-            if LOG_NAME.search(child.name) and (is_folder or child.name.lower().endswith(".md")):
+            is_repo = is_folder and os.path.lexists(os.path.join(child.path, ".git"))
+            is_log = is_folder or child.name.lower().endswith(".md")
+            if LOG_NAME.search(child.name) and is_log and not is_repo:
                 logs.append(Path(child.path))
             elif is_folder and left > 0:
                 visit(Path(child.path), left - 1)
@@ -146,31 +165,35 @@ def common_dir(path: Path) -> Path:
 def read_repo(
     path: Path, common: Path, authors: set[str], ignore_branches: Iterable[str] = ()
 ) -> Repo | None:
-    """None when none of the commits are by `authors`."""
-    home = common.parent if common.name == ".git" else path
-    repo = Repo(home.name, home)
+    """None when there are commits, but none by `authors`. Branches are not grouped yet."""
+    if common.name == ".git" and common.parent.is_dir():
+        path = common.parent  # the main worktree, whichever one was found first
+    repo = Repo(path.name, path)
     refs = _refs(path)
-    # A detached HEAD can hold commits that no branch has.
-    detached = "" if any(ref.checked_out for ref in refs.values()) else _head(path)
-    if not refs and not detached:
-        return None
-    history = History()
-    form = "--format=%H%x1f%P%x1f%T%x1f%aI%x1f%an%x1f%ae%x1f%s"
-    sources = ["--branches", "--remotes", *([detached] if detached else [])]
-    for line in lines(path, "log", *sources, form):
-        hash_, parents, tree, when, name, email, subject = line.split("\x1f", 6)
-        history.parents[hash_] = parents.split()
-        history.tree[hash_] = tree
-        if name.lower() in authors or email.lower() in authors:
-            repo.commits.append(Commit(hash_, when, subject))
-    if not repo.commits:
-        return None
+    worktrees, detached = _worktrees(path)
+    history = repo.history
+    if refs or detached:
+        form = "--format=%H%x1f%P%x1f%T%x1f%aI%x1f%an%x1f%ae%x1f%s"
+        found = git(
+            path, "log", "-z", "--no-show-signature", form, "--branches", "--remotes", *detached
+        )
+        for row in found.split("\0"):
+            if not row:
+                continue
+            hash_, parents, tree, when, name, email, subject = row.split("\x1f", 6)
+            history.parents[hash_] = parents.split()
+            history.tree[hash_] = tree
+            history.mark[hash_] = datetime.fromisoformat(when), subject
+            if name.lower() in authors or email.lower() in authors:
+                repo.commits.append(Commit(hash_, when, subject))
+        if not repo.commits:
+            return None
 
-    repo.remote = _remote(path)
+    remotes, repo.remote, has_filters = _settings(path)
     repo.on_remote = history.reachable(
         ref.commit for name, ref in refs.items() if name.startswith("refs/remotes/")
     )
-    repo.base, copies = _bases(refs)
+    repo.base, copies = _bases(refs, remotes)
     if copies:
         repo.in_main = history.reachable(refs[copy].commit for copy in copies)
         wanted = {
@@ -178,32 +201,40 @@ def read_repo(
             for name, ref in refs.items()
             if not any(fnmatch(name.removeprefix("refs/heads/"), p) for p in ignore_branches)
         }
-        repo.branches = _unmerged(path, wanted, history, repo, copies)
+        repo.branches = _unmerged(path, wanted, repo, copies)
         local = refs.get(f"refs/heads/{repo.base}")
         if repo.remote and local:
             repo.base_unpushed = history.reachable([local.commit]) - repo.on_remote
-    for folder in _worktrees(path):
+    elif refs:
+        repo.problems.append("no main branch found, so its branches weren't checked")
+    if has_filters:
+        # git status would run them, and they are named by the repository itself.
+        repo.problems.append("has its own filter programs, so uncommitted files weren't checked")
+        return repo
+    for folder in worktrees:
         changed = len(lines(folder, "status", "--porcelain"))
         if changed:
             repo.dirty.append((folder.name, changed))
     return repo
 
 
-def _head(path: Path) -> str:
+def _settings(path: Path) -> tuple[list[str], str, bool]:
+    """The remotes' names, the main remote's address, and whether filter programs are set."""
+    wanted = r"^(remote\..*\.url|filter\..*\.(clean|process))$"
     try:
-        return git(path, "rev-parse", "-q", "--verify", "HEAD").strip()
-    except GitError:
-        return ""
-
-
-def _remote(path: Path) -> str:
-    try:
-        rows = lines(path, "config", "--get-regexp", r"^remote\..*\.url$")
-    except GitError:  # git's way of saying there is none
-        return ""
-    urls = dict(row.split(" ", 1) for row in rows if " " in row)
-    url = urls.get("remote.origin.url") or next(iter(urls.values()), "")
-    return plain_remote(url)
+        rows = lines(path, "config", "--local", "--includes", "--get-regexp", wanted)
+    except GitError:  # git's way of saying there are none
+        return [], "", False
+    urls: dict[str, str] = {}
+    has_filters = False
+    for row in rows:
+        key, _, value = row.partition(" ")
+        if key.startswith("remote."):
+            urls[key.removeprefix("remote.").removesuffix(".url")] = value
+        else:
+            has_filters = True
+    names = sorted(urls, key=lambda name: name != "origin")
+    return names, plain_remote(urls[names[0]]) if names else "", has_filters
 
 
 def plain_remote(url: str) -> str:
@@ -223,30 +254,32 @@ def _refs(path: Path) -> dict[str, Ref]:
     return found
 
 
-def _bases(refs: dict[str, Ref]) -> tuple[str, list[str]]:
+def _bases(refs: dict[str, Ref], remotes: list[str]) -> tuple[str, list[str]]:
     """The main branch's name, and its local and fetched copies."""
-    names = ["main", "master"]
-    if remote_head := refs.get("refs/remotes/origin/HEAD"):
-        names.insert(0, remote_head.points_to.removeprefix("refs/remotes/origin/"))
-    names += [n.removeprefix("refs/heads/") for n, ref in refs.items() if ref.checked_out]
+    names = []
+    for remote in remotes:
+        if head := refs.get(f"refs/remotes/{remote}/HEAD"):
+            names.append(head.points_to.removeprefix(f"refs/remotes/{remote}/"))
+    names += ["main", "master"]
+    local = [name for name in refs if name.startswith("refs/heads/")]
+    names += [
+        n.removeprefix("refs/heads/") for n in local if refs[n].checked_out or len(local) == 1
+    ]
     for name in names:
-        copies = [r for r in (f"refs/heads/{name}", f"refs/remotes/origin/{name}") if r in refs]
+        places = [f"refs/heads/{name}", *(f"refs/remotes/{remote}/{name}" for remote in remotes)]
+        copies = [place for place in places if place in refs]
         if copies:
             return name, copies
     return "", []
 
 
-def _unmerged(
-    path: Path, refs: dict[str, Ref], history: History, repo: Repo, copies: list[str]
-) -> list[Branch]:
-    main_trees = {history.tree[commit] for commit in repo.in_main if commit in history.tree}
+def _unmerged(path: Path, refs: dict[str, Ref], repo: Repo, copies: list[str]) -> list[Branch]:
     left: list[Branch] = []
-    reach: dict[str, set[str]] = {}
     for ref, at in refs.items():
         name = ref.removeprefix("refs/heads/")
         if name == ref or name == repo.base or at.commit in repo.in_main:
             continue
-        if history.tree[at.commit] in main_trees:
+        if repo.history.files_in_main(at.commit, repo.in_main):
             continue
         # "+" marks a commit whose patch is not in that copy of main yet.
         missing = [
@@ -255,32 +288,37 @@ def _unmerged(
         ]
         new = set.intersection(*missing)
         if new:
-            unpushed = len(new - repo.on_remote) if repo.remote else 0
-            left.append(Branch(name, at.commit, at.day, new, unpushed))
-            reach[name] = history.reachable([at.commit]) - repo.in_main
+            left.append(Branch(name, at.commit, at.day, new))
+    return left
 
-    # Going from newest to oldest, a branch is listed under the first one that holds its work:
-    # all its commits, or exactly the same files.
-    left.sort(key=lambda b: (b.day, len(reach[b.name]), b.name), reverse=True)
+
+def group_branches(branches: list[Branch], history: History, in_main: set[str]) -> list[Branch]:
+    """Lists a branch under one that holds its work: all its commits, or exactly its files."""
+    reach = {b.tip: history.reachable([b.tip]) - in_main for b in branches}
+    # A branch always reaches more commits than one it contains, so the largest go first.
     leads: list[Branch] = []
-    for branch in left:
+    for branch in sorted(branches, key=lambda b: (len(reach[b.tip]), b.day, b.name), reverse=True):
         for lead in leads:
             same_files = history.tree[lead.tip] == history.tree[branch.tip]
-            if same_files or branch.tip in reach[lead.name]:
-                lead.includes.append(branch.name)
+            if same_files or branch.tip in reach[lead.tip]:
+                if branch.name != lead.name and branch.name not in lead.includes:
+                    lead.includes.append(branch.name)
                 break
         else:
             leads.append(branch)
-    return leads
+    return sorted(leads, key=lambda b: (b.day, b.name), reverse=True)
 
 
-def _worktrees(path: Path) -> list[Path]:
-    rows = lines(path, "worktree", "list", "--porcelain")
-    trees = []
-    for block in "\n".join(rows).split("\n\n"):
-        fields = block.splitlines()
-        if fields and "bare" not in fields:
-            tree = Path(fields[0].removeprefix("worktree "))
-            if tree.is_dir():
-                trees.append(tree)
-    return trees
+def _worktrees(path: Path) -> tuple[list[Path], list[str]]:
+    """The folders, and the commits of those that aren't on a branch."""
+    folders, detached = [], []
+    for block in git(path, "worktree", "list", "--porcelain").split("\n\n"):
+        fields = block.strip().splitlines()
+        if not fields or "bare" in fields:
+            continue
+        folder = Path(fields[0].removeprefix("worktree "))
+        if folder.is_dir():
+            folders.append(folder)
+        if "detached" in fields:
+            detached += [f.removeprefix("HEAD ") for f in fields if f.startswith("HEAD ")]
+    return folders, detached

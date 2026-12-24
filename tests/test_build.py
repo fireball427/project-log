@@ -133,8 +133,127 @@ def test_commits_not_pushed(box: Sandbox) -> None:
     box.git(".", "clone", "-q", "seed", "app")
     box.commit("app", "b", hour=11)
     data = box.collect()
-    app = next(p for p in data["projects"] if p["name"] == "app")
-    assert app["unpushed"] == [{"repo": "app", "branch": "main", "commits": 1}]
+    # The clone's remote is the seed folder, so both are one project.
+    (seed,) = data["projects"]
+    assert len(seed["days"]["2026-12-24"]["commits"]) == 2
+    assert seed["unpushed"] == [{"repo": "app", "branch": "main", "commits": 1}]
+
+
+def test_a_revert_that_is_not_merged_is_listed(box: Sandbox) -> None:
+    repo = box.repo("app")
+    box.commit(repo, "a")
+    box.commit(repo, "b", hour=11)
+    box.git(repo, "switch", "-qc", "undo-b")
+    box.git(repo, "revert", "--no-edit", "HEAD", when="2026-12-24T12:00:00+02:00")
+    assert [b["name"] for b in box.project("app")["branches"]] == ["undo-b"]
+
+
+def test_a_stack_whose_top_was_written_earlier(box: Sandbox) -> None:
+    repo = box.repo("app")
+    box.commit(repo, "a", "2026-12-19")
+    box.git(repo, "switch", "-qc", "step-1")
+    box.commit(repo, "b", "2026-12-24")
+    box.git(repo, "switch", "-qc", "step-2")
+    box.commit(repo, "c", "2026-12-20")
+    branches = box.project("app")["branches"]
+    assert [(b["name"], b["includes"]) for b in branches] == [("step-2", ["step-1"])]
+
+
+def test_a_remote_with_another_name(box: Sandbox) -> None:
+    repo = box.repo("app")
+    box.git(".", "init", "-q", "--bare", "-b", "main", str(box.root.parent / "hub.git"))
+    box.commit(repo, "a")
+    box.git(repo, "remote", "add", "github", str(box.root.parent / "hub.git"))
+    box.git(repo, "switch", "-qc", "feature")
+    box.commit(repo, "b", hour=11)
+    box.git(repo, "push", "-q", "github", "feature:main")
+    assert box.project("app")["branches"] == []
+
+
+def test_a_branch_squashed_in_another_clone(box: Sandbox) -> None:
+    hub = str(box.root.parent / "hub.git")
+    box.repo("seed")
+    box.commit("seed", "a")
+    box.git(".", "clone", "-q", "--bare", "seed", hub)
+    for clone in ("one", "two"):
+        box.git(".", "clone", "-q", hub, clone)
+    box.git("one", "switch", "-qc", "feature")
+    box.commit("one", "b", hour=11)
+    box.commit("one", "c", hour=12)
+    for file in "bc":
+        (box.root / "two" / file).write_text(file, encoding="utf-8")
+    box.commit("two", "c", hour=13)
+    assert box.project("hub")["branches"] == []
+
+
+def test_a_detached_worktree_and_its_commits(box: Sandbox) -> None:
+    repo = box.repo("app")
+    box.commit(repo, "a")
+    box.git(repo, "worktree", "add", "-q", "--detach", "../a-first")
+    box.commit("a-first", "b", hour=11)
+    project = box.project("app")
+    assert [c["subject"] for c in project["days"]["2026-12-24"]["commits"]] == ["add b", "add a"]
+
+
+def test_no_main_branch_is_named(box: Sandbox) -> None:
+    repo = box.repo("app")
+    box.commit(repo, "a")
+    box.git(repo, "branch", "-m", "trunk")
+    box.git(repo, "branch", "other")
+    box.git(repo, "switch", "-q", "--detach")
+    (problem,) = box.collect()["problems"]
+    assert "no main branch" in problem
+
+
+def test_a_subject_with_unusual_line_breaks(box: Sandbox) -> None:
+    repo = box.repo("app")
+    subject = "one\u2028two\x0cthree"
+    box.git(repo, "commit", "-q", "--allow-empty", "-m", subject)
+    data = box.collect()
+    assert data["problems"] == []
+    assert data["projects"][0]["days"]["2026-12-24"]["commits"][0]["subject"] == subject
+
+
+def test_programs_named_by_a_repository_do_not_run(box: Sandbox) -> None:
+    repo = box.repo("app")
+    (box.root / repo / ".gitattributes").write_text("* filter=x\n", encoding="utf-8")
+    box.commit(repo, "a")
+    box.git(repo, "config", "filter.x.clean", "touch ran; cat")
+    (box.root / repo / "a").write_text("changed", encoding="utf-8")
+    assert "filter programs" in box.collect()["problems"][0]
+    assert not (box.root / repo / "ran").exists()
+
+
+def test_a_log_without_commits_and_a_repository_named_like_a_log(box: Sandbox) -> None:
+    repo = box.repo("fresh")
+    (box.root / repo / "DEVLOG.md").write_text("## 2026-12-24\n- x\n", encoding="utf-8")
+    box.commit(box.repo("devlog"), "a")
+    assert sorted(p["name"] for p in box.collect()["projects"]) == ["devlog", "fresh"]
+
+
+def test_an_older_copy_of_a_log_does_not_replace_the_newer(box: Sandbox) -> None:
+    repo = box.repo("app")
+    log = box.root / repo / "DEVLOG.md"
+    log.write_text("## 2026-12-22\n### Next\n- old\n", encoding="utf-8")
+    box.commit(repo, "a")
+    box.git(repo, "branch", "old")
+    log.write_text("## 2026-12-23\n### Next\n- new\n\n" + log.read_text("utf-8"), "utf-8")
+    box.commit(repo, "b")
+    box.git(repo, "worktree", "add", "-q", "../app-old", "old")
+    project = box.project("app")
+    assert project["next"] == {"day": "2026-12-23", "items": ["new"]}
+    assert len(project["days"]["2026-12-22"]["log"]) == 1
+
+
+def test_a_folder_log_and_entries_in_the_future(box: Sandbox) -> None:
+    folder = box.root / "app" / "vault" / "Dev log"
+    folder.mkdir(parents=True)
+    (folder / "2026-12-24.md").write_text("# 2026-12-24\n## Next\n- go\n", encoding="utf-8")
+    (folder / "2026-12-30.md").write_text("# 2026-12-30\n- later\n", encoding="utf-8")
+    data = box.collect()
+    assert data["projects"][0]["name"] == "app"
+    assert data["projects"][0]["next"] == {"day": "2026-12-24", "items": ["go"]}
+    assert "future" in data["problems"][0]
 
 
 def test_what_cannot_be_read_is_named(box: Sandbox) -> None:
