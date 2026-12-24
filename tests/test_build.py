@@ -211,6 +211,28 @@ def test_broken_git_settings_are_named(monkeypatch: pytest.MonkeyPatch, box: San
     assert "bad config" in data["problems"][0]
 
 
+def test_which_branches_could_be_cleaned_up(box: Sandbox) -> None:
+    repo = box.repo("app")
+    box.commit(repo, "a", "2026-11-01")
+    box.git(repo, "branch", "merged")
+    box.git(repo, "switch", "-qc", "step-1")
+    box.commit(repo, "b", "2026-12-10")
+    box.git(repo, "switch", "-qc", "step-2")
+    box.commit(repo, "c", "2026-12-11")
+    box.git(repo, "switch", "-qc", "forgotten", "main")
+    box.commit(repo, "d", "2026-11-25")
+    box.git(repo, "switch", "-q", "main")
+    box.commit(repo, "e", "2026-12-24")
+    box.git(repo, "branch", "fresh")
+    box.git(repo, "worktree", "add", "-q", "../app-wt", "merged")
+    project = box.project("app")
+    assert {c["name"]: (c["why"], c["folder"]) for c in project["cleanup"]} == {
+        "merged": ("its work is in main", "app-wt"),
+        "step-1": ("its work is also in step-2", ""),
+        "forgotten": ("not merged, look before deleting", ""),
+    }
+
+
 def test_no_main_branch_is_named(box: Sandbox) -> None:
     repo = box.repo("app")
     box.commit(repo, "a")

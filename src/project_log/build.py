@@ -26,6 +26,10 @@ from .gitrepos import (
 # Folders that only hold notes inside a project, so they never name one.
 GENERIC = {"vault", "docs", "doc", "notes"}
 
+# Days without a commit before a finished branch, or an unmerged one, is offered for clean-up.
+SETTLED_AFTER = 7
+FORGOTTEN_AFTER = 30
+
 
 def project_key(name: str, aliases: dict[str, str]) -> str:
     def plain(text: str) -> str:
@@ -92,9 +96,12 @@ def join_clones(repos: list[Repo]) -> dict[Path, str]:
 
         left = [b for clone in clones for b in clone.branches]
         if len(clones) > 1:
+            for clone in clones:
+                clone.finished += [b for b in clone.branches if not unfinished(b)]
             left = [b for b in left if unfinished(b)]
         leads = {id(b) for b in group_branches(left, history, in_main)}
         for clone in clones:
+            clone.covered = [b for b in clone.branches if b.inside]
             clone.branches = sorted(
                 (b for b in clone.branches if id(b) in leads),
                 key=lambda b: (b.day, b.name),
@@ -104,6 +111,11 @@ def join_clones(repos: list[Repo]) -> dict[Path, str]:
             for branch in clone.branches:
                 branch.unpushed = len(branch.new - on_remote) if clone.remote else 0
     return called
+
+
+def branch_key(repo: Repo, branch: Branch) -> str:
+    """Names a branch as it is now: a new commit gives it another key."""
+    return "|".join(["branch", repo.name, branch.name, branch.tip[:12]])
 
 
 def merge_copies(copies: list[list[Entry]]) -> list[Entry]:
@@ -210,7 +222,9 @@ def collect(config: Config, today: date, say: Callable[[str], None] = print) -> 
     since = (today - timedelta(days=config.days - 1)).isoformat()
     quiet_before = (today - timedelta(days=config.quiet_after)).isoformat()
     projects = [
-        _project(key, repos.get(key, []), logs.get(key, []), called, names.get(key, key), since)
+        _project(
+            key, repos.get(key, []), logs.get(key, []), called, names.get(key, key), since, today
+        )
         for key in repos.keys() | logs.keys()
     ]
     projects = [p for p in projects if p["last"]]
@@ -226,6 +240,26 @@ def collect(config: Config, today: date, say: Callable[[str], None] = print) -> 
     }
 
 
+def cleanup(repo: Repo, today: date) -> list[dict[str, Any]]:
+    """Branches that could go, and why. Recent ones are left alone: they may still be in use."""
+    settled = (today - timedelta(days=SETTLED_AFTER)).isoformat()
+    forgotten = (today - timedelta(days=FORGOTTEN_AFTER)).isoformat()
+    found = [(b, f"its work is in {repo.base}") for b in repo.finished if b.day <= settled]
+    found += [(b, f"its work is also in {b.inside}") for b in repo.covered if b.day <= settled]
+    found += [(b, "not merged, look before deleting") for b in repo.branches if b.day <= forgotten]
+    return [
+        {
+            "key": branch_key(repo, branch),
+            "repo": repo.name,
+            "name": branch.name,
+            "day": branch.day,
+            "why": why,
+            "folder": branch.folder,
+        }
+        for branch, why in found
+    ]
+
+
 def _project(
     key: str,
     repos: list[Repo],
@@ -233,6 +267,7 @@ def _project(
     called: dict[Path, str],
     log_name: str,
     since: str,
+    today: date,
 ) -> dict[str, Any]:
     entries = sorted(entries, key=lambda e: e.day, reverse=True)
     commits = unique_commits([c for repo in repos for c in repo.commits])
@@ -295,6 +330,7 @@ def _project(
         ],
         "dirty": [{"folder": folder, "files": n} for r in repos for folder, n in r.dirty],
         "noRemote": [r.name for r in repos if not r.remote],
+        "cleanup": [item for repo in repos for item in cleanup(repo, today)],
         "open": points(OPEN),
         "next": points(NEXT),
     }

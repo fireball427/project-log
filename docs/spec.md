@@ -14,6 +14,9 @@ days, stop here.
 - **Day detail:** choosing a star or its row shows the log entry and the commits.
 - **Loose ends:** per project: branches not merged, commits not pushed, files not committed,
   repositories without a remote, and the latest "open" and "next" from its dev log.
+- **Start here:** at most three suggestions, one for each question below.
+- **Could be cleaned up:** branches that probably aren't needed any more, each with the reason.
+- **Hide:** any loose end can be hidden. It comes back by itself when it changes.
 - **Quiet projects:** untouched for 14 days; folded away, never hidden without a count.
 
 ## Rules that always hold
@@ -25,12 +28,32 @@ days, stop here.
 5. "Open" and "next" come only from the newest log entry that has them, and show its date.
 6. A repository or log that can't be read is named on the page. It never disappears silently.
 7. Text from notes and commits is shown as text, never run as HTML.
-8. The generated page stays out of git, because it quotes private notes.
+8. The page never deletes or changes a branch. It only names it.
+9. Hidden loose ends are counted on the page, with a way to show them again.
+10. The generated page stays out of git, because it quotes private notes.
 
 ## Worked example
 `shop` (code) and `shop-notes` (log) become the project "shop". Monday: 3 commits and a log entry
 make one large flared star. Tuesday: 1 commit on `basket`, not merged, makes a small star with a
 ring. Loose ends lists `basket`, plus Monday's "next".
+
+## Start here
+| Slot | Question | Picked |
+|---|---|---|
+| Protect | What could be lost? | A repository without a remote, active projects first; then the active project with the most commits not pushed |
+| Finish | What is nearly done? | The unmerged branch with the most commits in an active project, last touched before today |
+| Continue | Where was I? | The first "next" point of the project worked on last |
+
+A slot with nothing to show is left out. Hiding a suggestion moves the slot on to the next one.
+
+## Could be cleaned up
+Listed with the reason, newest work left alone:
+- its work is in the main branch, and it is at least 7 days old;
+- its work is also in another unmerged branch, and it is at least 7 days old;
+- it isn't merged and nobody touched it for 30 days: look before deleting. It stays under "Not
+  merged" too.
+
+A branch that is checked out in a folder says so, because git refuses to delete it.
 
 ## Awkward cases
 | Case | Result |

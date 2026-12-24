@@ -39,6 +39,8 @@ class Branch:
     new: set[str]  # commits whose changes are not in the main branch
     unpushed: int = 0
     includes: list[str] = field(default_factory=list)
+    inside: str = ""  # the branch it is listed under
+    folder: str = ""  # the worktree it is checked out in
 
 
 @dataclass
@@ -47,6 +49,7 @@ class Ref:
     day: str
     points_to: str  # for origin/HEAD: the branch it names
     checked_out: bool
+    folder: str
 
 
 Mark = tuple[datetime, str]
@@ -87,6 +90,8 @@ class Repo:
     commits: list[Commit] = field(default_factory=list)
     base: str = ""
     branches: list[Branch] = field(default_factory=list)
+    finished: list[Branch] = field(default_factory=list)  # their work is in the main branch
+    covered: list[Branch] = field(default_factory=list)  # their work is in another branch
     base_unpushed: set[str] = field(default_factory=set)
     in_main: set[str] = field(default_factory=set)
     on_remote: set[str] = field(default_factory=set)
@@ -202,7 +207,7 @@ def read_repo(
             for name, ref in refs.items()
             if not any(fnmatch(name.removeprefix("refs/heads/"), p) for p in ignore_branches)
         }
-        repo.branches = _unmerged(path, wanted, repo, copies)
+        repo.branches, repo.finished = _sort_branches(path, wanted, repo, copies)
         local = refs.get(f"refs/heads/{repo.base}")
         if repo.remote and local:
             repo.base_unpushed = history.reachable([local.commit]) - repo.on_remote
@@ -250,10 +255,11 @@ def plain_remote(url: str) -> str:
 
 def _refs(path: Path) -> dict[str, Ref]:
     form = "--format=%(refname)%1f%(objectname)%1f%(authordate:short)%1f%(symref)%1f%(HEAD)"
+    form += "%1f%(worktreepath)"
     found = {}
     for line in lines(path, "for-each-ref", form, "refs/heads", "refs/remotes"):
-        name, commit, day, points_to, head = line.split("\x1f")
-        found[name] = Ref(commit, day, points_to, head == "*")
+        name, commit, day, points_to, head, folder = line.split("\x1f")
+        found[name] = Ref(commit, day, points_to, head == "*", Path(folder).name)
     return found
 
 
@@ -276,23 +282,29 @@ def _bases(refs: dict[str, Ref], remotes: list[str]) -> tuple[str, list[str]]:
     return "", []
 
 
-def _unmerged(path: Path, refs: dict[str, Ref], repo: Repo, copies: list[str]) -> list[Branch]:
+def _sort_branches(
+    path: Path, refs: dict[str, Ref], repo: Repo, copies: list[str]
+) -> tuple[list[Branch], list[Branch]]:
+    """The branches with work that isn't in main yet, and those without."""
     left: list[Branch] = []
+    finished: list[Branch] = []
     for ref, at in refs.items():
         name = ref.removeprefix("refs/heads/")
-        if name == ref or name == repo.base or at.commit in repo.in_main:
+        if name == ref or name == repo.base:
             continue
-        if repo.history.files_in_main(at.commit, repo.in_main):
+        branch = Branch(name, at.commit, at.day, set(), folder=at.folder)
+        in_main = at.commit in repo.in_main
+        if in_main or repo.history.files_in_main(at.commit, repo.in_main):
+            finished.append(branch)
             continue
         # "+" marks a commit whose patch is not in that copy of main yet.
         missing = [
             {row[2:] for row in lines(path, "cherry", copy, ref) if row.startswith("+")}
             for copy in copies
         ]
-        new = set.intersection(*missing)
-        if new:
-            left.append(Branch(name, at.commit, at.day, new))
-    return left
+        branch.new = set.intersection(*missing)
+        (left if branch.new else finished).append(branch)
+    return left, finished
 
 
 def group_branches(branches: list[Branch], history: History, in_main: set[str]) -> list[Branch]:
@@ -304,6 +316,7 @@ def group_branches(branches: list[Branch], history: History, in_main: set[str]) 
         for lead in leads:
             same_files = history.tree[lead.tip] == history.tree[branch.tip]
             if same_files or branch.tip in reach[lead.tip]:
+                branch.inside = lead.name
                 if branch.name != lead.name and branch.name not in lead.includes:
                     lead.includes.append(branch.name)
                 break
