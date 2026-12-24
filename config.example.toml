@@ -1,0 +1,26 @@
+# Copy to config.toml (never committed) and edit.
+
+# Folders to look in for git repositories and dev logs.
+roots = ["~/dev"]
+
+# How many folders deep to look.
+depth = 4
+
+# Your names as git records them. Repositories without a commit by you are left out.
+authors = ["Your Name"]
+
+# How many days of history the page holds.
+days = 90
+
+# Projects untouched for this many days are folded away.
+quiet_after = 14
+
+# Folder names to leave out.
+ignore = []
+
+# Branches never listed as unmerged. * matches anything.
+ignore_branches = ["backup/*"]
+
+# Join folders that belong to one project: "folder name" = "project name".
+[aliases]
+# "my-app-website" = "my-app"
