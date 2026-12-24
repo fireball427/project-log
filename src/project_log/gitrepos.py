@@ -43,8 +43,10 @@ class Branch:
     folder: str = ""  # the worktree it is checked out in
     touched: str = ""  # the day its last commit was made here, also after a rebase or amend
     repo: str = ""
-    # A merge commit can hold changes of its own, which git doesn't compare.
-    unsure: bool = False
+    # How a finished branch's work was found in main: "commits", "files", "patches", or "merges"
+    # when it has merge commits, whose own changes git doesn't compare.
+    proof: str = ""
+    same_files: bool = False  # as the branch it is listed under
 
 
 @dataclass
@@ -89,6 +91,7 @@ class Repo:
     history: History = field(default_factory=History)
     commits: list[Commit] = field(default_factory=list)
     base: str = ""
+    base_guessed: bool = False  # no main or master, so another branch stands in for it
     branches: list[Branch] = field(default_factory=list)
     finished: list[Branch] = field(default_factory=list)  # their work is in the main branch
     covered: list[Branch] = field(default_factory=list)  # their work is in another branch
@@ -199,7 +202,7 @@ def read_repo(
     repo.on_remote = history.reachable(
         ref.commit for name, ref in refs.items() if name.startswith("refs/remotes/")
     )
-    repo.base, copies = _bases(refs, remotes)
+    repo.base, repo.base_guessed, copies = _bases(refs, remotes)
     if copies:
         repo.in_main = history.reachable(refs[copy].commit for copy in copies)
         wanted = {
@@ -263,23 +266,24 @@ def _refs(path: Path) -> dict[str, Ref]:
     return found
 
 
-def _bases(refs: dict[str, Ref], remotes: list[str]) -> tuple[str, list[str]]:
-    """The main branch's name, and its local and fetched copies."""
+def _bases(refs: dict[str, Ref], remotes: list[str]) -> tuple[str, bool, list[str]]:
+    """The main branch's name, whether it is a guess, and its local and fetched copies."""
     names = []
     for remote in remotes:
         if head := refs.get(f"refs/remotes/{remote}/HEAD"):
             names.append(head.points_to.removeprefix(f"refs/remotes/{remote}/"))
     names += ["main", "master"]
+    known = len(names)
     local = [name for name in refs if name.startswith("refs/heads/")]
     names += [
         n.removeprefix("refs/heads/") for n in local if refs[n].checked_out or len(local) == 1
     ]
-    for name in names:
+    for at, name in enumerate(names):
         places = [f"refs/heads/{name}", *(f"refs/remotes/{remote}/{name}" for remote in remotes)]
         copies = [place for place in places if place in refs]
         if copies:
-            return name, copies
-    return "", []
+            return name, at >= known, copies
+    return "", False, []
 
 
 def _sort_branches(
@@ -293,8 +297,11 @@ def _sort_branches(
         if name == ref or name == repo.base:
             continue
         branch = Branch(name, at.commit, at.day, set(), folder=at.folder, touched=at.touched)
-        in_main = at.commit in repo.in_main
-        if in_main or repo.history.files_in_main(at.commit, repo.in_main):
+        if at.commit in repo.in_main:
+            branch.proof = "commits"
+        elif repo.history.files_in_main(at.commit, repo.in_main):
+            branch.proof = "files"
+        if branch.proof:
             finished.append(branch)
             continue
         # "+" marks a commit whose patch is not in that copy of main yet.
@@ -304,7 +311,8 @@ def _sort_branches(
         ]
         branch.new = set.intersection(*missing)
         own = repo.history.reachable([at.commit]) - repo.in_main
-        branch.unsure = any(len(repo.history.parents.get(commit, [])) > 1 for commit in own)
+        merges = any(len(repo.history.parents.get(commit, [])) > 1 for commit in own)
+        branch.proof = "merges" if merges else "patches"
         (left if branch.new else finished).append(branch)
     return left, finished
 
@@ -319,6 +327,7 @@ def group_branches(branches: list[Branch], history: History, in_main: set[str]) 
             same_files = history.tree[lead.tip] == history.tree[branch.tip]
             if same_files or branch.tip in reach[lead.tip]:
                 branch.inside, branch.inside_repo = lead.name, lead.repo
+                branch.same_files = branch.tip not in reach[lead.tip]
                 if branch.name != lead.name and branch.name not in lead.includes:
                     lead.includes.append(branch.name)
                 break

@@ -41,9 +41,9 @@ ring. Loose ends lists `basket`, plus Monday's "next".
 ## Start here
 | Slot | Question | Picked |
 |---|---|---|
-| Protect | What could be lost? | A repository without a remote, active projects first; then the active project with the most commits not pushed |
+| Protect | What could be lost? | A repository without a remote in an active project; then the active project with the most commits not pushed; then a quiet repository without a remote |
 | Finish | What is nearly done? | The unmerged branch with the most commits in an active project, last touched before today |
-| Continue | Where was I? | The first "next" point of the project worked on last |
+| Continue | Where was I? | The first "next" point of the active project worked on last |
 
 A slot with nothing to show is left out. Hiding a suggestion moves the slot on to the next one.
 
@@ -53,6 +53,10 @@ Listed with the reason, newest work left alone:
 - its work is also in another unmerged branch, and it is at least 7 days old;
 - it isn't merged and nobody touched it for 30 days: look before deleting. It stays under "Not
   merged" too.
+
+The reason says only what is proven. Main may have undone work it once had, so files or patches found
+there are "in the history of main", and patches also say to look first, because git ignores spaces
+when it compares them. A branch that holds the work of others names them.
 
 Age counts from the last commit made on it, including an amend or rebase. If a branch's commits are
 in main but it also has merge commits of its own, the page says to check those, because git doesn't

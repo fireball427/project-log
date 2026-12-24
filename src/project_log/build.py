@@ -78,7 +78,9 @@ def join_clones(repos: list[Repo]) -> dict[Path, str]:
             called[clone.path] = clone.name if len(clones) == 1 else place.split("/")[-1]
             history.parents |= clone.history.parents
             history.tree |= clone.history.tree
-        in_main = set().union(*(clone.in_main for clone in clones))
+        # A clone of a single feature branch has no main, so it can't say what is merged.
+        sure = [clone for clone in clones if not clone.base_guessed] or clones
+        in_main = set().union(*(clone.in_main for clone in sure))
         on_remote = set().union(*(clone.on_remote for clone in clones))
 
         def unfinished(
@@ -86,6 +88,10 @@ def join_clones(repos: list[Repo]) -> dict[Path, str]:
             history: History = history,
             in_main: set[str] = in_main,
         ) -> bool:
+            if branch.tip in in_main:
+                branch.proof = "commits"
+            elif history.files_in_main(branch.tip, in_main):
+                branch.proof = "files"
             return not (branch.tip in in_main or history.files_in_main(branch.tip, in_main))
 
         left = [b for clone in clones for b in clone.branches]
@@ -256,19 +262,27 @@ def cleanup(repo: Repo, today: date) -> list[dict[str, Any]]:
     forgotten = (today - timedelta(days=FORGOTTEN_AFTER)).isoformat()
     found = []
     for branch in repo.finished:
-        why = f"its work is in {repo.base}"
-        if branch.unsure:
-            why = f"its commits are in {repo.base}, but check its merges before deleting"
+        main = repo.base
+        why = {
+            "commits": f"its work is in {main}",
+            "files": f"the same files are in the history of {main}",
+            "patches": f"the same changes, apart from spaces, are in the history of {main}, "
+            "look before deleting",
+            "merges": f"its commits are in {main}, but check its merges before deleting",
+        }[branch.proof]
         found.append((branch, why, why))
     for branch in repo.covered:
-        why = f"its work is also in {branch.inside}"
+        why = "it has the same files as" if branch.same_files else "its work is also in"
+        why += f" {branch.inside}"
         if branch.inside_repo != repo.label:
             why += f" of {branch.inside_repo}"
         found.append((branch, why, why))
     found = [f for f in found if f[0].touched <= settled]
     # The same key as under "Not merged", because it is the same loose end.
-    look = "not merged, look before deleting"
-    found += [(b, look, "not merged") for b in repo.branches if b.touched <= forgotten]
+    for branch in repo.branches:
+        if branch.touched <= forgotten:
+            holds = f" and holds the work of {', '.join(branch.includes)}" * bool(branch.includes)
+            found.append((branch, f"not merged{holds}, look before deleting", "not merged"))
     return [
         {
             "key": branch_key(repo, branch, status),

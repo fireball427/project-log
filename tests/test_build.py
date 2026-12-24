@@ -271,6 +271,41 @@ def test_work_inside_a_merge_commit_is_not_called_finished(box: Sandbox) -> None
     assert "check its merges" in item["why"]
 
 
+def test_a_clone_of_one_feature_branch_does_not_make_it_merged(box: Sandbox) -> None:
+    two_clones(box)
+    box.git("one", "switch", "-qc", "feature")
+    box.commit("one", "b", "2026-12-01")
+    box.git("one", "push", "-q", "origin", "feature")
+    hub = str(box.root.parent / "hub.git")
+    box.git(".", "clone", "-q", "--single-branch", "-b", "feature", hub, "only-feature")
+    box.git("only-feature", "remote", "set-head", "origin", "-d")
+    project = box.project("hub")
+    assert [b["name"] for b in project["branches"]] == ["feature"]
+    assert project["cleanup"] == []
+
+
+def test_the_reason_says_only_what_is_proven(box: Sandbox) -> None:
+    repo = box.repo("app")
+    box.commit(repo, "a", "2026-10-01")
+    for name in ("picked", "squashed"):
+        box.git(repo, "switch", "-qc", name, "main")
+        box.commit(repo, name, "2026-10-02")
+    box.git(repo, "switch", "-qc", "base", "main")
+    box.commit(repo, "first", "2026-10-03")
+    box.git(repo, "switch", "-qc", "top")
+    box.commit(repo, "second", "2026-10-04")
+    box.git(repo, "switch", "-q", "main")
+    (box.root / repo / "squashed").write_text("squashed", encoding="utf-8")
+    box.git(repo, "add", "-A")
+    box.git(repo, "commit", "-qm", "all at once", when="2026-10-05T10:00:00+02:00")
+    box.git(repo, "cherry-pick", "picked", when="2026-10-06T10:00:00+02:00")
+    why = {c["name"]: c["why"] for c in box.project("app")["cleanup"]}
+    assert why["squashed"] == "the same files are in the history of main"
+    assert why["picked"].startswith("the same changes, apart from spaces")
+    assert why["base"] == "its work is also in top"
+    assert why["top"] == "not merged and holds the work of base, look before deleting"
+
+
 def test_a_branch_covered_in_another_clone_names_that_clone(box: Sandbox) -> None:
     two_clones(box)
     box.git("one", "switch", "-qc", "feature")
