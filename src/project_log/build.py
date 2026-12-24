@@ -209,10 +209,11 @@ def _project(
         found = latest(entries, kind)
         return {"day": found[0], "items": found[1]} if found else None
 
-    seen = [c.day for c in commits[:1]] + [e.day for e in entries[:1]]
+    seen = [c.day for c in commits] + [e.day for e in entries]
     return {
         "id": key,
         "name": name,
+        "first": min(seen, default=""),
         "last": max(seen, default=""),
         "latest": commits[0].when if commits else "",
         "days": days,

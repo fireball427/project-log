@@ -47,6 +47,8 @@ h1 { font: 600 30px/1.15 var(--display); margin: 0 0 6px; }
 .key span { display: inline-flex; align-items: center; gap: 7px; }
 .key svg { width: 20px; height: 20px; flex: none; }
 
+.status { color: var(--lamp); margin: 0 0 12px; }
+.status:empty { display: none; }
 .chart { position: relative; }
 .chart > svg { position: absolute; inset: 0; pointer-events: none; overflow: visible; }
 .row {
@@ -73,6 +75,7 @@ aside {
   position: sticky; top: 0; height: 100vh; overflow-y: auto; padding: 28px 26px 60px;
   background: var(--dusk); border-left: 1px solid var(--line);
 }
+aside h2:focus { outline: none; }
 aside h2 { font: 600 21px/1.2 var(--display); margin: 0 0 4px; }
 aside .note { color: var(--soft); margin: 0 0 18px; }
 .project { padding: 14px 0 16px; border-top: 1px solid var(--line); }
@@ -114,6 +117,8 @@ code, pre { font: 12.5px/1.5 "Cascadia Mono", Consolas, monospace; }
   main { padding: 20px 14px 30px; }
   aside { position: static; height: auto; border-left: 0; }
   aside.detail { position: fixed; inset: 30vh 0 0; height: auto; border-top: 2px solid var(--lamp); }
+  .reading { padding-bottom: 72vh; }
+  html:has(.reading) { scroll-padding-bottom: 72vh; }
   .row .count { display: none; }
   .day { width: 62px; font-size: 12.5px; }
   .row b { max-width: 110px; }
@@ -143,9 +148,10 @@ code, pre { font: 12.5px/1.5 "Cascadia Mono", Consolas, monospace; }
       <span><svg viewBox="-10 -10 20 20"><path d="M0-9Q1-1 9 0Q1 1 0 9Q-1 1-9 0Q-1-1 0-9" fill="#dfe5f5"/></svg>Dev log written</span>
       <span><svg viewBox="-10 -10 20 20"><circle r="4" fill="none" stroke="#dfe5f5" stroke-width="1.5"/></svg>Branch not merged</span>
     </p>
+    <p class="status" id="status" role="status"></p>
     <div class="chart" id="chart"></div>
   </main>
-  <aside id="panel" aria-live="polite"></aside>
+  <aside id="panel" aria-label="Details"></aside>
 </div>
 <script>
 "use strict";
@@ -182,9 +188,9 @@ function dayName(day, long = false) {
   const ago = sinceToday(day);
   if (ago === 0) return "Today";
   if (ago === 1) return "Yesterday";
-  return new Date(day + "T00:00:00Z").toLocaleDateString("en-GB", {
-    timeZone: "UTC", weekday: long ? "long" : "short", day: "numeric", month: long ? "long" : "short",
-  });
+  const parts = { timeZone: "UTC", weekday: long ? "long" : "short", day: "numeric", month: long ? "long" : "short" };
+  if (day.slice(0, 4) !== DATA.today.slice(0, 4)) parts.year = "numeric";
+  return new Date(day + "T00:00:00Z").toLocaleDateString("en-GB", parts);
 }
 // The same name inside a sentence.
 const midway = day => dayName(day).replace(/^(Today|Yesterday)$/, name => name.toLowerCase());
@@ -195,13 +201,29 @@ const midway = day => dayName(day).replace(/^(Today|Yesterday)$/, name => name.t
   project.phase = i * 1.7;
 });
 
+const ranges = [14, 30, 90].filter(n => n < DATA.days).concat(DATA.days);
 const state = { range: 30, showQuiet: false, search: "", follow: null, chosen: null };
 let rows = [];
 
-const unmark = text => text
-  .replace(/\[\[(?:[^\]|]*\|)?([^\]]+)\]\]/g, "$1")
-  .replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1")
-  .replace(/\*\*|`/g, "");
+// Notes are shown as text only. Nothing in them becomes markup.
+// Whichever mark starts first wins, so a link inside code stays as it is.
+const MARKS = /\[\[(?:[^\]|]*\|)?([^\]]+)\]\]|!?\[([^\]]*)\]\((?:[^()]|\([^()]*\))*\)|`([^`]+)`|\*\*([^*]+)\*\*/g;
+function inline(text) {
+  const parts = [];
+  let at = 0;
+  for (const match of text.matchAll(MARKS)) {
+    const [whole, wiki, link, code, bold] = match;
+    if (match.index > at) parts.push(text.slice(at, match.index));
+    if (wiki !== undefined) parts.push(wiki);
+    else if (link !== undefined) parts.push(...inline(link));
+    else if (code !== undefined) parts.push(el("code", {}, code));
+    else parts.push(el("strong", {}, ...inline(bold)));
+    at = match.index + whole.length;
+  }
+  if (at < text.length) parts.push(text.slice(at));
+  return parts;
+}
+const unmark = text => inline(text).map(part => part.textContent ?? part).join("");
 
 function headline(day) {
   for (const entry of day.log) if (entry.title) return unmark(entry.title);
@@ -215,16 +237,16 @@ function headline(day) {
 
 const shown = project => state.showQuiet || !project.quiet;
 
-function findRows() {
+// Every day of work the page holds, drawn or not.
+const allRows = (() => {
   const found = [];
-  for (const project of DATA.projects.filter(shown)) {
+  for (const project of DATA.projects) {
     for (const [day, work] of Object.entries(project.days)) {
-      if (sinceToday(day) >= state.range) continue;
       found.push({
         project, day, work, title: headline(work),
         time: work.commits[0]?.time ?? "",
         branches: project.branches.filter(b => b.day === day),
-        text: [project.name, headline(work), ...work.commits.map(c => c.subject),
+        text: [project.name, headline(work), ...project.branches.filter(b => b.day === day).map(b => b.name), ...work.commits.map(c => c.subject),
           ...work.log.flatMap(e => [e.title, ...e.sections.flatMap(s => [s.label, s.text])])]
           .join("\n").toLowerCase(),
       });
@@ -233,7 +255,8 @@ function findRows() {
   return found.sort((a, b) =>
     a.day !== b.day ? (a.day < b.day ? 1 : -1)
       : a.time !== b.time ? (a.time < b.time ? 1 : -1) : a.project.id < b.project.id ? -1 : 1);
-}
+})();
+const inRange = row => sinceToday(row.day) < state.range;
 
 const isAway = row =>
   (state.follow && row.project.id !== state.follow) || !row.text.includes(state.search);
@@ -242,10 +265,13 @@ const ROW = 32;
 function drawChart(rising) {
   const chart = $("chart");
   chart.replaceChildren();
-  rows = findRows();
+  rows = allRows.filter(row => inRange(row) && shown(row.project));
   if (!rows.length) {
     chart.style.height = "auto";
-    chart.append(el("p", { class: "empty" }, "No work in this period. Choose a longer one above."));
+    chart.append(el("p", { class: "empty" }, allRows.some(inRange)
+      ? "Only quiet projects have work in this period. Show them above."
+      : "No work in this period. Choose a longer one above."));
+    paint();
     return;
   }
   // Newest work sits beside the text, older threads further left.
@@ -263,8 +289,11 @@ function drawChart(rising) {
       const missed = previous ? dayNumber(previous) - dayNumber(row.day) - 1 : 0;
       if (previous) y += 10;
       if (missed > 0) {
+        const hidden = new Set(allRows.filter(r => r.day < previous && r.day > row.day).map(r => r.day)).size;
         chart.append(el("div", { class: "gap", style: `top:${y}px;left:${textAt}px` },
-          `${plural(missed, "day")} with nothing recorded`));
+          !hidden ? `${plural(missed, "day")} with nothing recorded`
+            : hidden === missed ? `${plural(missed, "day")} with work on quiet projects only`
+            : `${plural(missed, "day")} without a star, ${hidden} with work on quiet projects`));
         y += 26;
       }
       chart.append(el("div", { class: "day" + (row.day === DATA.today ? " today" : ""), style: `top:${y}px` },
@@ -289,8 +318,7 @@ function drawChart(rising) {
       svg("stop", { offset: "1", "stop-color": project.colour, "stop-opacity": "0" })));
     const group = svg("g", { class: "thread", thread: project.colour });
     // The line stops at the last day of work, and runs on down if there is older work.
-    const older = Object.keys(project.days).some(day => sinceToday(day) >= state.range)
-      || project.last < own.at(-1).day;
+    const older = project.first < own.at(-1).day;
     const top = own[0].y, bottom = older ? height : own.at(-1).y;
     if (bottom > top) {
       let path = "";
@@ -323,8 +351,14 @@ function drawChart(rising) {
     const n = row.work.commits.length;
     row.button = el("button", {
       class: "row", style: `top:${row.y - ROW / 2}px;padding-left:${textAt}px`, thread: row.project.colour,
-      "aria-label": `${row.project.name}, ${dayName(row.day, true)}: ${row.title}`,
-      onclick: () => choose(row),
+      "aria-label": [`${row.project.name}, ${dayName(row.day, true)}: ${row.title}`,
+        n ? plural(n, "commit") : null, row.work.log.length ? "dev log written" : null,
+        row.branches.length ? `not merged: ${row.branches.map(b => b.name).join(", ")}` : null]
+        .filter(Boolean).join(". "),
+      tabindex: row === rows[0] ? 0 : -1,
+      onfocus: () => rows.forEach(r => r.button.setAttribute("tabindex", r === row ? 0 : -1)),
+      // detail is 0 when the click came from the keyboard, which then moves on to the panel.
+      onclick: event => { choose(row); if (!event.detail) $("panel").querySelector("h2").focus(); },
     }, el("b", {}, row.project.name), el("span", { class: "what" }, row.title),
       el("span", { class: "count" }, n ? plural(n, "commit") : "log only"));
     chart.append(row.button);
@@ -347,30 +381,55 @@ function paint() {
     const line = group.querySelector(".line");
     if (line) line.style.strokeOpacity = own.every(isAway) ? .08 : "";
   });
+  const status = [];
+  if (state.search) {
+    const matches = allRows.filter(row => !isAway(row)).length;
+    const visible = rows.filter(row => !isAway(row)).length;
+    status.push(!matches ? "Nothing found." : visible ? `${plural(visible, "day")} found.` : "Nothing in this view.");
+    if (matches > visible) status.push(`${matches - visible} more in quiet projects or older days.`);
+  } else if (state.follow && !rows.some(row => row.project.id === state.follow)) {
+    const project = DATA.projects.find(p => p.id === state.follow);
+    status.push(`${project.name} has no work in this period. Its last was ${dayName(project.last, true)}.`);
+  }
+  $("status").textContent = status.join(" ");
 }
 
 function choose(row) {
   state.chosen = row;
   drawPanel();
   paint();
+  row.button?.scrollIntoView({ block: "nearest" });
 }
 function follow(project) {
   state.follow = state.follow === project.id ? null : project.id;
-  if (state.follow && project.quiet && !state.showQuiet) { state.showQuiet = true; drawTools(); drawChart(); }
+  if (state.follow) {
+    // Bring the thread into view: quiet projects shown, and a period that reaches its last day.
+    if (project.quiet) state.showQuiet = true;
+    const ago = sinceToday(project.last);
+    if (ago >= state.range && ago < DATA.days) state.range = ranges.find(n => n > ago);
+    drawTools();
+    drawChart();
+  }
   drawPanel();
   paint();
 }
-
-// Notes are shown as text only. Nothing in them becomes markup.
-function inline(text) {
-  const parts = [];
-  for (const piece of text.split(/(`[^`]+`|\*\*[^*]+\*\*)/)) {
-    if (piece.length > 2 && piece.startsWith("`")) parts.push(el("code", {}, piece.slice(1, -1)));
-    else if (piece.length > 4 && piece.startsWith("**")) parts.push(el("strong", {}, unmark(piece)));
-    else if (piece) parts.push(unmark(piece));
-  }
-  return parts;
+function goBack() {
+  const inside = $("panel").contains(document.activeElement);
+  const row = state.chosen;
+  state.chosen = null;
+  drawPanel();
+  paint();
+  if (inside) row?.button?.isConnected ? row.button.focus() : $("panel").querySelector("h2").focus();
 }
+// Replacing a pressed button would drop keyboard focus, so it moves to the new copy.
+function refill(box, parts) {
+  const key = box.contains(document.activeElement) ? document.activeElement.dataset.key : null;
+  box.replaceChildren(...parts);
+  if (!key) return;
+  const same = box.querySelector(`[data-key="${CSS.escape(key)}"]:not(:disabled)`);
+  (same ?? box.querySelector("h2"))?.focus({ preventScroll: true });
+}
+
 function prose(text) {
   const out = [];
   let list = null, para = null, code = null;
@@ -408,19 +467,19 @@ function drawDetail(row) {
   const at = days.indexOf(day);
   const go = to => {
     const target = rows.find(r => r.project === project && r.day === to);
-    if (target) { target.button.scrollIntoView({ block: "nearest" }); choose(target); }
+    if (target) choose(target);
     else choose({ project, day: to, work: project.days[to] });
   };
   const nav = el("div", { class: "nav" },
-    el("button", { onclick: () => { state.chosen = null; drawPanel(); paint(); } }, "Back to loose ends"),
-    el("button", { onclick: () => follow(project) },
+    el("button", { "data-key": "back", onclick: goBack }, "Back to loose ends"),
+    el("button", { "data-key": "follow", onclick: () => follow(project) },
       state.follow === project.id ? "Show all threads" : "Show only this thread"));
-  const older = el("button", { onclick: () => go(days[at - 1]) }, "Older day");
-  const newer = el("button", { onclick: () => go(days[at + 1]) }, "Newer day");
+  const older = el("button", { "data-key": "older", onclick: () => go(days[at - 1]) }, "Older day");
+  const newer = el("button", { "data-key": "newer", onclick: () => go(days[at + 1]) }, "Newer day");
   older.disabled = at <= 0;
   newer.disabled = at >= days.length - 1;
 
-  const parts = [nav, el("h2", { style: `color:${project.colour}` }, project.name),
+  const parts = [nav, el("h2", { tabindex: -1, style: `color:${project.colour}` }, project.name),
     el("div", { class: "nav" }, el("span", {}, dayName(day, true)), older, newer)];
   for (const entry of work.log) {
     const box = el("section", { class: "entry" }, el("h3", {}, entry.title ? unmark(entry.title) : "Dev log"));
@@ -466,20 +525,21 @@ function looseEnds(project) {
     [plural(d.files, "file") + " ", el("small", {}, `in ${d.folder}`)]));
   add("No remote", project.noRemote.map(name => [name, " ", el("small", {}, "exists only on this PC")]));
   return el("section", { class: "project", thread: project.colour },
-    el("h3", {}, el("button", { onclick: () => follow(project), "aria-pressed": state.follow === project.id,
+    el("h3", {}, el("button", { "data-key": "project-" + project.id, onclick: () => follow(project), "aria-pressed": state.follow === project.id,
       title: "Show only this thread" }, project.name)), list);
 }
 
 function drawPanel() {
   const panel = $("panel");
   panel.classList.toggle("detail", Boolean(state.chosen));
+  document.body.classList.toggle("reading", Boolean(state.chosen));
   panel.scrollTop = 0;
-  if (state.chosen) { panel.replaceChildren(...drawDetail(state.chosen)); return; }
+  if (state.chosen) { refill(panel, drawDetail(state.chosen)); return; }
   const all = DATA.projects.filter(p => hasLooseEnds(p) && (!state.follow || p.id === state.follow));
   const active = all.filter(p => !p.quiet), quiet = all.filter(p => p.quiet);
-  const parts = [el("h2", {}, "Loose ends"),
+  const parts = [el("h2", { tabindex: -1 }, "Loose ends"),
     el("p", { class: "note" }, "What each project still has waiting. Pushed and merged as of your last fetch.")];
-  if (state.follow) parts.push(el("div", { class: "nav" }, el("button", { onclick: () =>
+  if (state.follow) parts.push(el("div", { class: "nav" }, el("button", { "data-key": "follow", onclick: () =>
     follow(DATA.projects.find(p => p.id === state.follow)) }, "Show all threads")));
   if (!all.length) parts.push(el("p", { class: "empty" }, "Nothing waiting here."));
   parts.push(...active.map(looseEnds));
@@ -488,12 +548,12 @@ function drawPanel() {
   if (DATA.problems.length) parts.push(el("details", { class: "trouble" },
     el("summary", {}, `Couldn't read ${plural(DATA.problems.length, "item")}`),
     ...DATA.problems.map(problem => el("p", {}, problem))));
-  panel.replaceChildren(...parts);
+  refill(panel, parts);
 }
 
 function drawTools() {
-  $("range").replaceChildren(...[14, 30, 90].filter(n => n < DATA.days).concat(DATA.days).map(n =>
-    el("button", { "aria-pressed": state.range === n, onclick: () => {
+  refill($("range"), ranges.map(n =>
+    el("button", { "data-key": "range-" + n, "aria-pressed": state.range === n, onclick: () => {
       state.range = n; drawTools(); drawChart();
     } }, `${n} days`)));
   const quiet = DATA.projects.filter(p => p.quiet).length;
@@ -505,11 +565,14 @@ function drawTools() {
 function drawSummary() {
   const active = DATA.projects.filter(p => !p.quiet);
   const total = of => active.reduce((sum, p) => sum + of(p), 0);
+  const logged = active.filter(p => p.open || p.next).length;
   const waiting = [
     [total(p => p.branches.length), n => `${plural(n, "branch", "branches")} not merged`],
     [active.filter(p => p.unpushed.length || p.branches.some(b => b.unpushed)).length,
       n => `${plural(n, "project")} with commits not pushed`],
     [active.filter(p => p.dirty.length).length, n => `${plural(n, "project")} with files not committed`],
+    [active.filter(p => p.noRemote.length).length, n => `${plural(n, "project")} with a repository only on this PC`],
+    [logged, n => `${plural(n, "project")} with open or next points`],
   ].filter(([n]) => n).map(([n, say]) => say(n));
   $("summary").textContent = `${plural(active.length, "active project")} in the last ${DATA.quietAfter} days`
     + (waiting.length ? `: ${waiting.join(", ")}.` : ", with nothing waiting.")
@@ -541,13 +604,17 @@ $("search").addEventListener("input", event => {
   state.search = event.target.value.trim().toLowerCase();
   paint();
 });
-$("quiet").addEventListener("click", () => { state.showQuiet = !state.showQuiet; drawTools(); drawChart(); });
+$("quiet").addEventListener("click", () => {
+  state.showQuiet = !state.showQuiet;
+  if (!state.showQuiet && DATA.projects.find(p => p.id === state.follow)?.quiet) state.follow = null;
+  drawTools(); drawPanel(); drawChart();
+});
 addEventListener("keydown", event => {
   const typing = event.target === $("search");
   if (event.key === "/" && !typing) { event.preventDefault(); $("search").focus(); }
   if (event.key === "Escape") {
-    if (state.chosen) state.chosen = null; else state.follow = null;
-    drawPanel(); paint();
+    if (state.chosen) goBack();
+    else { state.follow = null; drawPanel(); paint(); }
   }
   const move = { ArrowDown: 1, ArrowUp: -1 }[event.key];
   const at = rows.findIndex(row => row.button === document.activeElement);
