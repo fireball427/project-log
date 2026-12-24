@@ -9,6 +9,13 @@ git and your dev logs, so there is nothing to fill in.
 - **Loose ends** lists branches not merged, commits not pushed, files not committed, and the latest
   "open" and "next" from each dev log.
 
+- **Start here** picks up to three things: what could be lost, what is nearly done, and where you left
+  off. [docs/spec.md](docs/spec.md) says how.
+- **Could be cleaned up** names branches that probably aren't needed any more, and why. The page never
+  deletes anything.
+- **Hide** puts a loose end away until it changes. Your browser remembers this for the page's address,
+  so another browser starts fresh.
+
 It only reads your folders. It doesn't use the network, so "pushed" and "merged" are as of your last
 `git fetch`.
 
@@ -19,6 +26,12 @@ and set your folders and names. Then double-click `log.cmd`, or run:
 
 ```
 uv run --locked python -X utf8 -m project_log --open
+```
+
+For an icon on the desktop (Windows), run this once:
+
+```
+powershell -ExecutionPolicy Bypass -File shortcut.ps1
 ```
 
 The page is written to `out/index.html`. It quotes your notes and is kept out of git: don't share it.
