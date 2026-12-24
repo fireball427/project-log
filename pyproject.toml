@@ -1,0 +1,30 @@
+[project]
+name = "project-log"
+version = "0.1.0"
+description = "One page showing what happened across all your projects, and what is still unfinished"
+requires-python = ">=3.13"
+dependencies = []
+
+[dependency-groups]
+dev = ["hypothesis", "mypy", "pytest", "ruff"]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/project_log"]
+
+[tool.uv]
+# No package version younger than a week.
+exclude-newer = "2026-12-18T00:00:00Z"
+
+[tool.mypy]
+strict = true
+files = ["src", "tests"]
+
+[tool.ruff]
+line-length = 100
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "SIM"]

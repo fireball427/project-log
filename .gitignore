@@ -1,0 +1,10 @@
+.venv/
+__pycache__/
+.mypy_cache/
+.pytest_cache/
+.ruff_cache/
+.hypothesis/
+# The page quotes private notes, and config.toml names private folders.
+/out/
+/config.toml
+DEVLOG.md

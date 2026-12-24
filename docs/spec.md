@@ -1,0 +1,51 @@
+# Project log: first version
+
+## Purpose
+Answer two questions in under a minute, with nothing to fill in: what happened across all my
+projects, and what did I leave unfinished? It is a one-week trial. If the page isn't opened on most
+days, stop here.
+
+## What the user sees
+- **Thread:** one vertical line per project, newest work at the top. It ends at the last day with
+  work, so a thread that stops low on the page has gone cold.
+- **Star:** one day of work on one project. More commits make it bigger. A flare means a dev log
+  entry was written that day. A hollow ring beside it means a branch last touched that day is not
+  merged.
+- **Day detail:** choosing a star or its row shows the log entry and the commits.
+- **Loose ends:** per project: branches not merged, commits not pushed, files not committed,
+  repositories without a remote, and the latest "open" and "next" from its dev log.
+- **Quiet projects:** untouched for 14 days; folded away, never hidden without a count.
+
+## Rules that always hold
+1. Source folders are only read. Git runs without optional locks and never fetches.
+2. One piece of work is counted once, even if it sits on several branches, clones or worktrees.
+3. A branch counts as merged if its commits, the same patches, or its exact files are already in
+   the main branch. Main means the local one or the last fetched remote one.
+4. A branch wholly contained in another unmerged branch is listed under that branch.
+5. "Open" and "next" come only from the newest log entry that has them, and show its date.
+6. A repository or log that can't be read is named on the page. It never disappears silently.
+7. Text from notes and commits is shown as text, never run as HTML.
+8. The generated page stays out of git, because it quotes private notes.
+
+## Worked example
+`shop` (code) and `shop-notes` (log) become the project "shop". Monday: 3 commits and a log entry
+make one large flared star. Tuesday: 1 commit on `basket`, not merged, makes a small star with a
+ring. Loose ends lists `basket`, plus Monday's "next".
+
+## Awkward cases
+| Case | Result |
+|---|---|
+| Repository with no commits | Left out unless it has a log |
+| No main branch | The checked-out branch is used as main |
+| Log with no dates | Named as a log that couldn't be read |
+| Same date twice in a log | Both entries kept, one star |
+| Oldest-first and newest-first logs | Order is worked out from the dates |
+| Git fails or takes over 20 seconds | That repository is named under "Couldn't read" |
+
+## Decisions
+- A separate page, not a Local RAG tab: it must open when Local RAG and Ollama are off.
+- No AI, server or database. A local model may write a weekly summary later, if one is missed.
+- Python's standard library and one HTML file, so there is nothing to keep updated.
+
+## Later, if the trial works
+- Update live as branches change or are pushed.
