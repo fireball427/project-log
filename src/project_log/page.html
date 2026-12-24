@@ -434,7 +434,7 @@ function prose(text) {
   const out = [];
   let list = null, para = null, code = null;
   for (const line of text.split("\n")) {
-    if (line.trim().startsWith("```")) {
+    if (/^\s*```[^`]*$/.test(line)) {
       if (code) code = null;
       else out.push(code = el("pre"));
       list = para = null;

@@ -81,6 +81,21 @@ def test_a_date_inside_a_deeper_heading_starts_nothing() -> None:
     assert latest(entries, NEXT) == ("2026-12-24", ["ship"])
 
 
+def test_a_point_that_starts_like_a_label_stays_where_it_is() -> None:
+    text = "## 2026-12-24\n### Done\n- Left sidebar: fixed\n- Open PR for login: merged\n"
+    entries = parse_log(text)
+    assert latest(entries, OPEN) is None and latest(entries, NEXT) is None
+    assert len(entries[0].sections[0].lines) == 2
+
+
+def test_an_unfinished_box_under_a_finished_one_is_kept() -> None:
+    assert items(Section(OPEN, "Open", ["- [x] set up", "  - [ ] migrate"])) == ["migrate"]
+
+
+def test_code_closed_on_its_own_line_does_not_swallow_the_rest() -> None:
+    assert len(parse_log("## 2026-12-24\n```f()``` works\n## 2026-12-23\n- x\n")) == 2
+
+
 def test_section_names() -> None:
     assert section_kind("Left / next") == NEXT
     assert section_kind("Open problems") == OPEN

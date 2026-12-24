@@ -8,6 +8,7 @@ from typing import Any
 
 import pytest
 
+from project_log import gitrepos
 from project_log.build import collect, project_key
 from project_log.config import Config, ConfigError, load
 from project_log.gitrepos import plain_remote
@@ -193,6 +194,21 @@ def test_a_detached_worktree_and_its_commits(box: Sandbox) -> None:
     box.commit("a-first", "b", hour=11)
     project = box.project("app")
     assert [c["subject"] for c in project["days"]["2026-12-24"]["commits"]] == ["add b", "add a"]
+
+
+def test_broken_git_settings_are_named(monkeypatch: pytest.MonkeyPatch, box: Sandbox) -> None:
+    box.commit(box.repo("app"), "a")
+    real = gitrepos.git
+
+    def failing(repo: Path, *args: str) -> str:
+        if args[0] == "config":
+            raise gitrepos.GitError("bad config line 1", 128)
+        return real(repo, *args)
+
+    monkeypatch.setattr(gitrepos, "git", failing)
+    data = box.collect()
+    assert data["projects"] == []
+    assert "bad config" in data["problems"][0]
 
 
 def test_no_main_branch_is_named(box: Sandbox) -> None:

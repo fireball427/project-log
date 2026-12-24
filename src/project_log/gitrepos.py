@@ -15,7 +15,9 @@ TIMEOUT = 20
 
 
 class GitError(Exception):
-    pass
+    def __init__(self, message: str, code: int = -1) -> None:
+        super().__init__(message)
+        self.code = code
 
 
 @dataclass
@@ -110,9 +112,8 @@ def git(repo: Path, *args: str) -> str:
     except subprocess.TimeoutExpired as error:
         raise GitError(f"git {args[0]} took over {TIMEOUT} seconds") from error
     if done.returncode:
-        raise GitError(
-            done.stderr.strip().splitlines()[-1] if done.stderr.strip() else "git failed"
-        )
+        said = done.stderr.strip().splitlines() or ["git failed"]
+        raise GitError(said[-1], done.returncode)
     return done.stdout
 
 
@@ -223,8 +224,10 @@ def _settings(path: Path) -> tuple[list[str], str, bool]:
     wanted = r"^(remote\..*\.url|filter\..*\.(clean|process))$"
     try:
         rows = lines(path, "config", "--local", "--includes", "--get-regexp", wanted)
-    except GitError:  # git's way of saying there are none
-        return [], "", False
+    except GitError as error:
+        if error.code == 1:  # git's way of saying there are none
+            return [], "", False
+        raise
     urls: dict[str, str] = {}
     has_filters = False
     for row in rows:

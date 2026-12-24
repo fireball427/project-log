@@ -14,6 +14,10 @@ DATED_BULLET = re.compile(
     r"^[-*]\s+(?:\*\*)?(\d{4}-\d{2}-\d{2})(?:\*\*)?\s*[-:\u2013\u2014]*\s*(.*)$"
 )
 BULLET = re.compile(r"^(?:[-*+]|\d+[.)])(?:\s+(.*))?$")
+FENCE = re.compile(r"^\s*```[^`]*$")
+# Before a colon only these count, so "Left sidebar: fixed" stays an ordinary point.
+INLINE_LABELS = {"done", "what changed", "open", "still open", "open problems", "open questions"}
+INLINE_LABELS |= {"next", "next step", "next steps", "todo", "left"}
 NOTHING = {"", "-", "none", "nothing", "n/a"}
 
 OPEN = "open"
@@ -84,7 +88,7 @@ def parse_log(text: str, file_day: str | None = None) -> list[Entry]:
 
     for raw in text.splitlines():
         line = raw.rstrip()
-        fence = line.lstrip().startswith("```")
+        fence = FENCE.match(line) is not None
         if fence:
             in_code = not in_code
         if not in_code and not fence:
@@ -121,7 +125,7 @@ def parse_log(text: str, file_day: str | None = None) -> list[Entry]:
                     entry.sections.append(Section(section_kind(bold[1]), bold[1] + (bold[2] or "")))
                     continue
                 label_line = INLINE_LABEL.match(line)
-                if label_line and section_kind(label_line[1]) != OTHER:
+                if label_line and label_line[1].lower() in INLINE_LABELS:
                     if not inline:
                         outer = entry.sections[-1] if entry.sections else None
                     inline = True
@@ -155,7 +159,9 @@ def items(section: Section) -> list[str]:
             continue
         bullet = BULLET.match(text)
         indented = line.startswith(("  ", "\t"))
-        if bullet and not (indented and found):
+        # A box inside a point is a task of its own, whatever the state of its parent.
+        box = bullet and re.match(r"\[[ xX]\]", bullet[1] or "")
+        if bullet and (box or not (indented and found)):
             found.append((bullet[1] or "").strip())
         elif found and (indented or not gap):
             found[-1] += " " + ((bullet[1] or "") if bullet else text)
