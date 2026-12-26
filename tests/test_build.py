@@ -501,3 +501,69 @@ def test_settings_are_checked(tmp_path: Path) -> None:
 
 def test_the_example_settings_load() -> None:
     assert load(Path(__file__).parents[1] / "config.example.toml").days == 90
+
+
+def marking_filter(box: Sandbox) -> tuple[Path, str]:
+    """A filter program that leaves a file behind when git runs it."""
+    marker = box.root.parent / "ran"
+    return marker, f"touch '{marker.as_posix()}'; cat"
+
+
+def filtered_repo(box: Sandbox, name: str) -> str:
+    repo = box.repo(name)
+    (box.root / repo / ".gitattributes").write_text("* filter=x\n", encoding="utf-8")
+    box.commit(repo, "a")
+    return repo
+
+
+def test_a_submodules_filter_programs_do_not_run(box: Sandbox) -> None:
+    filtered_repo(box, "../part")
+    repo = box.repo("app")
+    add = ["submodule", "add", "-q", "../../part", "part"]
+    box.git(repo, "-c", "protocol.file.allow=always", *add)
+    box.git(repo, "commit", "-qm", "add part")
+    marker, program = marking_filter(box)
+    box.git("app/part", "config", "filter.x.clean", program)
+    (box.root / "app" / "part" / "a").write_text("b", encoding="utf-8")
+    box.collect(depth=1)  # only the parent is read
+    assert not marker.exists()
+    data = box.collect()
+    assert not marker.exists()
+    (problem,) = data["problems"]
+    assert "part" in problem and "filter programs" in problem
+
+
+@pytest.mark.parametrize("how", ["config.worktree", "includeIf"])
+def test_a_worktrees_own_filter_programs_do_not_run(box: Sandbox, how: str) -> None:
+    repo = filtered_repo(box, "app")
+    box.git(repo, "worktree", "add", "-q", "../app-wt", "-b", "side")
+    marker, program = marking_filter(box)
+    if how == "config.worktree":
+        box.git(repo, "config", "extensions.worktreeConfig", "true")
+        box.git("app-wt", "config", "--worktree", "filter.x.clean", program)
+    else:
+        extra = box.root.parent / "extra.config"
+        box.git(repo, "config", "--file", str(extra), "filter.x.clean", program)
+        box.git(repo, "config", "includeIf.onbranch:side.path", extra.as_posix())
+    (box.root / "app-wt" / "a").write_text("b", encoding="utf-8")
+    (box.root / repo / "new").write_text("x", encoding="utf-8")
+    data = box.collect()
+    assert not marker.exists()
+    (problem,) = data["problems"]
+    assert "app" in problem and "app-wt has its own filter programs" in problem
+    # The other worktree is still checked.
+    assert [d["folder"] for d in data["projects"][0]["dirty"]] == ["app"]
+
+
+def test_the_users_own_filter_programs_still_run(
+    monkeypatch: pytest.MonkeyPatch, box: Sandbox
+) -> None:
+    repo = filtered_repo(box, "app")
+    marker, program = marking_filter(box)
+    settings = box.root.parent / "global.config"
+    box.git(repo, "config", "--file", str(settings), "filter.x.clean", program)
+    monkeypatch.setenv("GIT_CONFIG_GLOBAL", str(settings))
+    (box.root / repo / "a").write_text("b", encoding="utf-8")
+    data = box.collect()
+    assert data["problems"] == []
+    assert marker.exists()

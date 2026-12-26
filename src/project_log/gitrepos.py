@@ -216,34 +216,41 @@ def read_repo(
             repo.base_unpushed = history.reachable([local.commit]) - repo.on_remote
     elif refs:
         repo.problems.append("no main branch found, so its branches weren't checked")
-    if has_filters:
-        # git status would run them, and they are named by the repository itself.
-        repo.problems.append("has its own filter programs, so uncommitted files weren't checked")
-        return repo
     for folder in worktrees:
-        changed = lines(folder, "status", "--porcelain")
+        # git status would run them. A worktree can have filters that the others don't.
+        if has_filters if folder == path else _settings(folder)[2]:
+            where = "" if folder == path else f"the worktree {folder.name} "
+            what = "has its own filter programs, so its uncommitted files weren't checked"
+            repo.problems.append(where + what)
+            continue
+        # Looking inside a submodule would run the filters in its own settings.
+        changed = lines(folder, "status", "--porcelain", "--ignore-submodules=dirty")
         if changed:
             repo.dirty.append((folder, changed))
     return repo
 
 
 def _settings(path: Path) -> tuple[list[str], str, bool]:
-    """The remotes' names, the main remote's address, and whether filter programs are set."""
+    """The remotes' names, the main remote's address, and whether the repository's own settings,
+    as they apply in this folder, name filter programs. The user's global ones don't count."""
     wanted = r"^(remote\..*\.url|filter\..*\.(clean|process))$"
     try:
-        rows = lines(path, "config", "--local", "--includes", "--get-regexp", wanted)
+        found = git(path, "config", "--show-scope", "--includes", "-z", "--get-regexp", wanted)
     except GitError as error:
         if error.code == 1:  # git's way of saying there are none
             return [], "", False
         raise
     urls: dict[str, str] = {}
     has_filters = False
-    for row in rows:
-        key, _, value = row.partition(" ")
-        if key.startswith("remote."):
-            urls[key.removeprefix("remote.").removesuffix(".url")] = value
-        else:
+    parts = found.split("\0")
+    for scope, row in zip(parts[0::2], parts[1::2], strict=False):
+        if scope not in {"local", "worktree"}:
+            continue
+        key, _, value = row.partition("\n")
+        if not key.startswith("remote."):
             has_filters = True
+        elif scope == "local":
+            urls[key.removeprefix("remote.").removesuffix(".url")] = value
     names = sorted(urls, key=lambda name: name != "origin")
     return names, plain_remote(urls[names[0]]) if names else "", has_filters
 
