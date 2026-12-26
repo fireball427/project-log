@@ -82,6 +82,12 @@ class History:
                 todo += self.parents.get(commit, [])
         return seen
 
+    def proof(self, tip: str, in_main: set[str]) -> str:
+        """How main holds this tip, judging by commits and files: "" if neither shows it."""
+        if tip in in_main:
+            return "commits"
+        return "files" if self.files_in_main(tip, in_main) else ""
+
     def files_in_main(self, tip: str, in_main: set[str]) -> bool:
         """Whether main reached exactly these files by another route, such as a squash. Main's
         commits below the branch don't count: a revert has the files of one of those."""
@@ -315,10 +321,7 @@ def _sort_branches(
         if name == ref or name == repo.base:
             continue
         branch = Branch(name, at.commit, at.day, set(), folder=at.folder, touched=at.touched)
-        if at.commit in repo.in_main:
-            branch.proof = "commits"
-        elif repo.history.files_in_main(at.commit, repo.in_main):
-            branch.proof = "files"
+        branch.proof = repo.history.proof(at.commit, repo.in_main)
         if branch.proof:
             finished.append(branch)
             continue

@@ -89,22 +89,16 @@ def join_clones(repos: list[Repo]) -> dict[Path, str]:
         in_main = set().union(*(clone.in_main for clone in sure))
         on_remote = set().union(*(clone.on_remote for clone in clones))
 
-        def unfinished(
-            branch: Branch,
-            history: History = history,
-            in_main: set[str] = in_main,
-        ) -> bool:
-            if branch.tip in in_main:
-                branch.proof = "commits"
-            elif history.files_in_main(branch.tip, in_main):
-                branch.proof = "files"
-            return not (branch.tip in in_main or history.files_in_main(branch.tip, in_main))
-
-        left = [b for clone in clones for b in clone.branches]
-        if len(clones) > 1:
-            for clone in clones:
-                clone.finished += [b for b in clone.branches if not unfinished(b)]
-            left = [b for b in left if unfinished(b)]
+        left = []
+        for clone in clones:
+            for branch in clone.branches:
+                # A single clone has already been compared with its own main.
+                proof = history.proof(branch.tip, in_main) if len(clones) > 1 else ""
+                if proof:
+                    branch.proof = proof
+                    clone.finished.append(branch)
+                else:
+                    left.append(branch)
         leads = {id(b) for b in group_branches(left, history, in_main)}
         for clone in clones:
             clone.covered = [b for b in clone.branches if b.inside]
