@@ -136,10 +136,18 @@ def label_repos(repos: list[Repo]) -> None:
 def merge_copies(copies: list[list[Entry]]) -> list[Entry]:
     """One log as it stands in several worktrees. The copy with the newest entry leads, and the
     others add the entries it lacks."""
+
+    def mark(entry: Entry) -> tuple[object, ...]:
+        if entry.title:
+            return entry.day, entry.title
+        # Without a title, only the text tells two entries of a day apart.
+        parts = ((s.kind, s.label, "\n".join(s.lines).strip("\n")) for s in entry.sections)
+        return entry.day, "", *parts
+
     merged: list[Entry] = []
     for entries in sorted(copies, key=lambda c: max((e.day for e in c), default=""), reverse=True):
-        known = {(e.day, e.title) for e in merged}
-        merged += [e for e in entries if (e.day, e.title) not in known]
+        known = {mark(e) for e in merged}
+        merged += [e for e in entries if mark(e) not in known]
     return sorted(merged, key=lambda e: e.day, reverse=True)
 
 

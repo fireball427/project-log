@@ -80,6 +80,7 @@ A branch that is checked out in a folder says so, because git refuses to delete 
 | Log with no dates | Named as a log that couldn't be read |
 | A date in another form, such as a week (`2026-W51`) | Not read as a date: only YYYY-MM-DD |
 | Same date twice in a log | Both entries kept, one star |
+| One log in several worktrees | Entries with the same date and title count once, as worded in the copy with the newest entry, or the one edited last. Untitled entries of one date count once only if their text is the same, so an edited one shows both ways |
 | Oldest-first and newest-first logs | Order is worked out from the dates |
 | Git fails or takes over 20 seconds | That repository is named under "Couldn't read" |
 | A commit of yours has no readable date | Its repository is named and left out |

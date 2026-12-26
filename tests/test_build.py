@@ -633,3 +633,31 @@ def test_a_branch_amended_today_is_not_suggested_as_waiting(box: Sandbox) -> Non
     data = box.collect()
     assert data["projects"][0]["branches"][0]["day"] == "2026-12-20"
     assert data["start"]["Finish"] == []
+
+
+def test_untitled_entries_of_one_day_in_two_worktrees_are_both_kept(box: Sandbox) -> None:
+    repo = box.repo("app")
+    log = box.root / repo / "DEVLOG.md"
+    log.write_text("## 2026-12-24\n- shared\n", encoding="utf-8")
+    box.commit(repo, "a")
+    box.git(repo, "worktree", "add", "-q", "../app-wt", "-b", "side")
+    other = box.root / "app-wt" / "DEVLOG.md"
+    days = box.project("app")["days"]
+    assert len(days["2026-12-24"]["log"]) == 1
+    log.write_text("## 2026-12-24\n- here\n", encoding="utf-8")
+    other.write_text("## 2026-12-24\n- there\n", encoding="utf-8")
+    entries = box.project("app")["days"]["2026-12-24"]["log"]
+    assert sorted(s["text"] for e in entries for s in e["sections"]) == ["- here", "- there"]
+
+
+def test_a_titled_entry_edited_in_one_worktree_appears_once(box: Sandbox) -> None:
+    repo = box.repo("app")
+    log = box.root / repo / "DEVLOG.md"
+    log.write_text("## 2026-12-24 - api\n- first\n", encoding="utf-8")
+    box.commit(repo, "a")
+    box.git(repo, "worktree", "add", "-q", "../app-wt", "-b", "side")
+    other = box.root / "app-wt" / "DEVLOG.md"
+    other.write_text("## 2026-12-24 - api\n- edited\n", encoding="utf-8")
+    os.utime(log, (1, 1))
+    (entry,) = box.project("app")["days"]["2026-12-24"]["log"]
+    assert entry["sections"][0]["text"] == "- edited"
