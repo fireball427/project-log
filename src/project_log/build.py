@@ -33,6 +33,11 @@ SETTLED_AFTER = 7
 FORGOTTEN_AFTER = 30
 
 
+def without_notes(name: str) -> str:
+    """A "shop notes" folder belongs to the project "shop"."""
+    return re.sub(r"[\s_-]+notes$", "", name, flags=re.IGNORECASE)
+
+
 def project_key(name: str, aliases: dict[str, str]) -> str:
     def plain(text: str) -> str:
         return re.sub(r"[\s_-]+", "-", text.lower()).strip("-")
@@ -40,7 +45,7 @@ def project_key(name: str, aliases: dict[str, str]) -> str:
     known = {plain(old): plain(new) for old, new in aliases.items()}
     key = plain(name)
     key = known.get(key, key)
-    key = re.sub(r"-notes$", "", key)
+    key = without_notes(key)
     return known.get(key, key)
 
 
@@ -245,7 +250,7 @@ def collect(config: Config, today: date, say: Callable[[str], None] = print) -> 
         if entries:
             key = project_key(name, config.aliases)
             logs.setdefault(key, []).extend(entries)
-            names.setdefault(key, re.sub(r"[ _-]+notes$", "", name, flags=re.IGNORECASE))
+            names.setdefault(key, without_notes(name))
 
     since = (today - timedelta(days=config.days - 1)).isoformat()
     quiet_before = (today - timedelta(days=config.quiet_after)).isoformat()
@@ -320,15 +325,11 @@ def _project(
 ) -> dict[str, Any]:
     entries = sorted(entries, key=lambda e: e.day, reverse=True)
     commits = unique_commits([c for repo in repos for c in repo.commits])
-    code = [r for r in repos if r.commits and not re.search(r"[ _-]notes$", r.name, re.IGNORECASE)]
+    code = [r for r in repos if r.commits and without_notes(r.name) == r.name]
     if code:
         name = called[max(code, key=lambda r: max(c.when for c in r.commits)).path]
     else:
-        name = (
-            log_name
-            if entries or not repos
-            else re.sub(r"[ _-]notes$", "", repos[0].name, flags=re.I)
-        )
+        name = log_name if entries or not repos else without_notes(repos[0].name)
 
     days: dict[str, dict[str, Any]] = {}
     for commit in commits:
