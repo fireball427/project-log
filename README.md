@@ -28,6 +28,15 @@ and set your folders and names. Then double-click `log.cmd`, or run:
 uv run --locked python -X utf8 -m project_log --open
 ```
 
+To have a browser refresh rebuild the page, add `--serve` and leave it running (Ctrl+C stops it):
+
+```
+uv run --locked python -X utf8 -m project_log --serve --open
+```
+
+The address is `http://127.0.0.1:8765/`. Your browser keeps hidden items per address, so those
+hidden in the file version show again here.
+
 For an icon on the desktop (Windows), run this once:
 
 ```

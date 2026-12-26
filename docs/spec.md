@@ -20,6 +20,11 @@ days, stop here.
   another list of changed files, another status or another text.
 - **Quiet projects:** untouched for 14 days; folded away, never hidden without a count.
 
+## Refresh to update
+With `--serve`, every browser refresh rebuilds the page from the folders as they are then. A rebuild
+that fails shows why, not an older page. The server answers only this machine, serves only the page,
+and refuses requests sent to another host name. Without `--serve` the page is a file, as built.
+
 ## Rules that always hold
 1. Source folders are only read. Git runs without optional locks and never fetches.
 2. One piece of work is counted once, even if it sits on several branches, clones or worktrees.
@@ -78,8 +83,9 @@ A branch that is checked out in a folder says so, because git refuses to delete 
 
 ## Decisions
 - A separate page, not a Local RAG tab: it must open when Local RAG and Ollama are off.
-- No AI, server or database. A local model may write a weekly summary later, if one is missed.
+- No AI or database. The only server is the optional `--serve`, because a file can't rebuild itself.
+- A local model may write a weekly summary later, if one is missed.
 - Python's standard library and one HTML file, so there is nothing to keep updated.
 
 ## Later, if the trial works
-- Update live as branches change or are pushed.
+- Update by itself, without a refresh.
