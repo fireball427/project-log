@@ -1,9 +1,8 @@
-# Project log: first version
+# Project log: how it works
 
 ## Purpose
 Answer two questions in under a minute, with nothing to fill in: what happened across all my
-projects, and what did I leave unfinished? It is a one-week trial. If the page isn't opened on most
-days, stop here.
+projects, and what did I leave unfinished?
 
 ## What the user sees
 - **Thread:** one vertical line per project, newest work at the top. It ends at the last day with
@@ -87,10 +86,10 @@ A branch that is checked out in a folder says so, because git refuses to delete 
 | A repository, worktree or log path isn't valid UTF-8 | Named, with the bytes escaped, and not read. In a daily log's file name they are only escaped |
 
 ## Decisions
-- A separate page, not a Local RAG tab: it must open when Local RAG and Ollama are off.
+- A separate page, not part of another app, so it opens when nothing else is running.
 - No AI or database. The only server is the optional `--serve`, because a file can't rebuild itself.
 - A local model may write a weekly summary later, if one is missed.
 - Python's standard library and one HTML file, so there is nothing to keep updated.
 
-## Later, if the trial works
+## Possible later
 - Update by itself, without a refresh.

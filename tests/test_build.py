@@ -482,7 +482,7 @@ def test_every_spelling_of_a_remote_is_the_same(url: str) -> None:
 
 
 def test_project_names_and_aliases() -> None:
-    assert project_key("Clip Channel_Harness notes", {}) == "clip-channel-harness"
+    assert project_key("Paper Lantern_Workshop notes", {}) == "paper-lantern-workshop"
     assert project_key("App Data", {"app-data": "App"}) == "app"
 
 
