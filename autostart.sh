@@ -10,9 +10,10 @@ login=$config/autostart/project-log.desktop
 menu=$data/applications/project-log.desktop
 
 if [ "${1:-}" = --remove ]; then
-  systemctl --user disable --now project-log.service
+  # Fails when the unit is already gone, and the files below still have to be removed.
+  systemctl --user disable --now project-log.service || true
   rm -f "$service" "$login" "$menu"
-  systemctl --user daemon-reload
+  systemctl --user daemon-reload || true
   echo Removed.
   exit
 fi
