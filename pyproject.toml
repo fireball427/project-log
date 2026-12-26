@@ -19,7 +19,7 @@ packages = ["src/project_log"]
 
 [tool.uv]
 # No package version younger than a week.
-exclude-newer = "2026-12-18T00:00:00Z"
+exclude-newer = "7 days"
 
 [tool.mypy]
 strict = true
