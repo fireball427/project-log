@@ -3,6 +3,8 @@
 One page that shows what happened across all your projects, and what is still unfinished. It reads
 git and your dev logs, so there is nothing to fill in.
 
+![The page, with invented projects: a thread of days for each project on the left, and what is still unfinished on the right](assets/screenshot.png)
+
 - Each project is a thread, newest work at the top. A thread that stops low on the page has gone cold.
 - Each star is a day of work: bigger with more commits, flared if a dev log was written, with a
   hollow ring if a branch from that day isn't merged. Choose one to read the log and the commits.
