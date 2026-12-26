@@ -6,7 +6,7 @@ from contextlib import contextmanager
 from http.client import HTTPConnection
 from pathlib import Path
 
-from test_build import Sandbox
+from sandbox import Sandbox
 
 from project_log.__main__ import build_page
 from project_log.serve import make_server

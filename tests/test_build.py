@@ -1,65 +1,21 @@
 """The spec's rules, checked against real git repositories."""
 
 import os
-import subprocess
-from datetime import date
 from pathlib import Path
 from typing import Any
 
 import pytest
+from sandbox import Sandbox
 
 from project_log import gitrepos
 from project_log.__main__ import render
-from project_log.build import collect, project_key
-from project_log.config import Config, ConfigError, load
+from project_log.build import project_key
+from project_log.config import ConfigError, load
 from project_log.gitrepos import plain_remote
-
-TODAY = date(2026, 12, 25)
 
 
 def texts(points: dict[str, Any]) -> tuple[str, list[str]]:
     return points["day"], [item["text"] for item in points["items"]]
-
-
-class Sandbox:
-    def __init__(self, root: Path) -> None:
-        self.root = root
-
-    def git(self, folder: str, *args: str, when: str = "2026-12-24T10:00:00+02:00") -> str:
-        env = os.environ | {
-            "GIT_AUTHOR_DATE": when,
-            "GIT_COMMITTER_DATE": when,
-            "GIT_CONFIG_GLOBAL": os.devnull,
-            "GIT_CONFIG_NOSYSTEM": "1",
-        }
-        identity = ["-c", "user.name=Me", "-c", "user.email=me@example.com"]
-        command = ["git", *identity, "-C", str(self.root / folder), *args]
-        return subprocess.run(command, env=env, check=True, capture_output=True, text=True).stdout
-
-    def repo(self, name: str) -> str:
-        (self.root / name).mkdir(parents=True)
-        self.git(name, "init", "-q", "-b", "main")
-        return name
-
-    def commit(self, repo: str, file: str, day: str = "2026-12-24", hour: int = 10) -> None:
-        (self.root / repo / file).write_text(file, encoding="utf-8")
-        self.git(repo, "add", "-A")
-        self.git(repo, "commit", "-qm", f"add {file}", when=f"{day}T{hour:02}:00:00+02:00")
-
-    def collect(self, **settings: Any) -> dict[str, Any]:
-        config = Config([self.root], {"me"}, **settings)
-        return collect(config, TODAY, say=lambda _: None)
-
-    def project(self, name: str, **settings: Any) -> dict[str, Any]:
-        found = [p for p in self.collect(**settings)["projects"] if p["name"] == name]
-        assert len(found) == 1
-        project: dict[str, Any] = found[0]
-        return project
-
-
-@pytest.fixture
-def box(tmp_path: Path) -> Sandbox:
-    return Sandbox(tmp_path / "work")
 
 
 def test_the_worked_example(box: Sandbox) -> None:
@@ -661,3 +617,26 @@ def test_a_titled_entry_edited_in_one_worktree_appears_once(box: Sandbox) -> Non
     os.utime(log, (1, 1))
     (entry,) = box.project("app")["days"]["2026-12-24"]["log"]
     assert entry["sections"][0]["text"] == "- edited"
+
+
+def test_a_branch_with_the_same_files_as_another_says_so(box: Sandbox) -> None:
+    repo = box.repo("app")
+    box.commit(repo, "a", "2026-12-01")
+    for name in ("one", "two"):
+        box.git(repo, "switch", "-qc", name, "main")
+        (box.root / repo / "b").write_text("b", encoding="utf-8")
+        box.git(repo, "add", "-A")
+        box.git(repo, "commit", "-qm", f"b on {name}", when="2026-12-02T10:00:00+02:00")
+    (item,) = box.project("app")["cleanup"]
+    other = {"one": "two", "two": "one"}[item["name"]]
+    assert item["why"] == f"it has the same files as {other}"
+
+
+def test_aliases_join_two_folders(box: Sandbox) -> None:
+    box.commit(box.repo("lamp"), "a")
+    site = box.repo("lamp-website")
+    box.commit(site, "b", hour=11)
+    (project,) = box.collect(aliases={"Lamp Website": "lamp"})["projects"]
+    assert project["id"] == "lamp"
+    assert sorted(r["repo"] for r in project["noRemote"]) == ["lamp", "lamp-website"]
+    assert len(project["days"]["2026-12-24"]["commits"]) == 2
