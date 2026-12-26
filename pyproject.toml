@@ -3,6 +3,8 @@ name = "project-log"
 version = "0.1.0"
 description = "One page showing what happened across all your projects, and what is still unfinished"
 requires-python = ">=3.13"
+license = "MIT"
+license-files = ["LICENSE"]
 dependencies = []
 
 [dependency-groups]
