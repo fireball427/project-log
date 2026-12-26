@@ -8,7 +8,7 @@ projects, and what did I leave unfinished?
 - **Thread:** one vertical line per project, newest work at the top. It ends at the last day with
   work, so a thread that stops low on the page has gone cold.
 - **Star:** one day of work on one project. More commits make it bigger. A flare means a dev log
-  entry was written that day. A hollow ring beside it means a branch last touched that day is not
+  entry was written that day. A hollow ring beside it means a branch whose last commit is dated that day is not
   merged.
 - **Day detail:** choosing a star or its row shows the log entry and the commits.
 - **Loose ends:** per project: branches not merged, commits not pushed, files not committed,
@@ -75,7 +75,7 @@ A branch that is checked out in a folder says so, because git refuses to delete 
 | No main branch | The checked-out or only branch is used as main; with neither, it is named |
 | The only unmerged change is inside a merge commit | Not under "Not merged", but its clean-up reason says to check its merges |
 | Repository or worktree with its own filter programs | Named; uncommitted files there aren't checked, as git would run them. Filters from the user's global or system settings still run |
-| Submodule | Its parent only compares the submodule's commit, so changes inside it are seen when it is read as its own repository, within the search depth |
+| Submodule | Its parent only compares the submodule's commit, so changes inside it are seen when it is read as its own repository: within the search depth, and with a commit by you |
 | Log with no dates | Named as a log that couldn't be read |
 | A date in another form, such as a week (`2026-W51`) | Not read as a date: only YYYY-MM-DD |
 | Same date twice in a log | Both entries kept, one star |
