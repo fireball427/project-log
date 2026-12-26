@@ -28,6 +28,12 @@ and set your folders and names. Then double-click `log.cmd`, or run:
 uv run --locked python -X utf8 -m project_log --open
 ```
 
+`authors` must list the `user.name` or `user.email` your commits carry, as `git config user.name` and
+`git config user.email` show them. A repository without a commit by one of them is left out.
+
+Folders named `node_modules`, `venv`, `__pycache__`, `site-packages`, `templates` or `backups`, and
+those starting with a dot, are not searched.
+
 To have a browser refresh rebuild the page, add `--serve` and leave it running (Ctrl+C stops it):
 
 ```
@@ -76,3 +82,7 @@ uv run ruff check . && uv run ruff format --check . && uv run mypy
 ```
 
 The rules it follows are in [docs/spec.md](docs/spec.md).
+
+## License
+
+[MIT](LICENSE)

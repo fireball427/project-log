@@ -6,7 +6,8 @@ roots = ["~/dev"]
 # How many folders deep to look.
 depth = 4
 
-# Your names as git records them. Repositories without a commit by you are left out.
+# Each must match the `git config user.name` or `user.email` of your commits.
+# Repositories without a commit by one of them are left out.
 authors = ["Your Name"]
 
 # How many days of history the page holds.
