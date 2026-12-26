@@ -37,6 +37,16 @@ uv run --locked python -X utf8 -m project_log --serve --open
 The address is `http://127.0.0.1:8765/`. Your browser keeps hidden items per address, so those
 hidden in the file version show again here.
 
+On Linux, this starts that server at every login and opens the page in a window of its own (your
+Chromium-based browser without tabs or address bar; press F5 to refresh):
+
+```
+sh autostart.sh
+```
+
+It needs systemd. "Project log" in your apps opens the window again. `sh autostart.sh --remove`
+undoes it, and `journalctl --user -u project-log` shows why the server didn't start.
+
 For an icon on the desktop (Windows), run this once:
 
 ```
