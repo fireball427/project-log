@@ -9,6 +9,7 @@ from typing import Any
 import pytest
 
 from project_log import gitrepos
+from project_log.__main__ import render
 from project_log.build import collect, project_key
 from project_log.config import Config, ConfigError, load
 from project_log.gitrepos import plain_remote
@@ -567,3 +568,57 @@ def test_the_users_own_filter_programs_still_run(
     data = box.collect()
     assert data["problems"] == []
     assert marker.exists()
+
+
+def test_a_commit_without_a_readable_date_names_its_repository(box: Sandbox) -> None:
+    box.commit(box.repo("good"), "a")
+    repo = box.repo("broken")
+    box.commit(repo, "a")
+    tree = box.git(repo, "rev-parse", "HEAD^{tree}").strip()
+    body = f"tree {tree}\nauthor Me <me@example.com> garbage +0200\n"
+    body += "committer Me <me@example.com> 1700000000 +0200\n\nbad\n"
+    (box.root.parent / "commit").write_bytes(body.encode())
+    write = ["hash-object", "-t", "commit", "-w", "--literally", "../../commit"]
+    box.git(repo, "update-ref", "refs/heads/main", box.git(repo, *write).strip())
+    data = box.collect()
+    assert [p["name"] for p in data["projects"]] == ["good"]
+    (problem,) = data["problems"]
+    assert "broken" in problem and "no readable date" in problem
+
+
+def badly_named(path: Path) -> Path:
+    """Renames to a name that isn't valid UTF-8."""
+    try:
+        return path.rename(path.with_name(os.fsdecode(path.name.encode() + b"-\xff")))
+    except (OSError, UnicodeError):
+        pytest.skip("this filesystem refuses such names")
+
+
+def test_names_that_are_not_utf8_are_named_and_the_page_still_builds(box: Sandbox) -> None:
+    box.commit(box.repo("good"), "a")
+    box.commit(box.repo("bad"), "a")
+    badly_named(box.root / "bad")
+    (box.root / "notes").mkdir()
+    (box.root / "notes" / "DEVLOG.md").write_text("## 2026-12-24\n- x\n", encoding="utf-8")
+    badly_named(box.root / "notes")
+    daily = box.root / "daily" / "Dev log"
+    daily.mkdir(parents=True)
+    (daily / "2026-12-24 topic.md").write_text("- x\n", encoding="utf-8")
+    (daily / "2026-12-24 topic.md").rename(daily / os.fsdecode(b"2026-12-24 t\xff.md"))
+    data = box.collect()
+    render(data).encode()
+    assert sorted(p["name"] for p in data["projects"]) == ["daily", "good"]
+    assert len(data["problems"]) == 2
+    assert all("valid UTF-8" in problem for problem in data["problems"])
+
+
+def test_a_worktree_whose_name_is_not_utf8_is_named(box: Sandbox) -> None:
+    repo = box.repo("app")
+    box.commit(repo, "a")
+    box.git(repo, "worktree", "add", "-q", "../../away", "-b", "side")
+    moved = badly_named(box.root.parent / "away")
+    box.git(repo, "worktree", "repair", str(moved))
+    data = box.collect()
+    render(data).encode()
+    (problem,) = data["problems"]
+    assert "app" in problem and "valid UTF-8" in problem

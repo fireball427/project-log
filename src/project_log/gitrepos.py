@@ -5,12 +5,18 @@ import re
 import subprocess
 from collections.abc import Iterable
 from dataclasses import dataclass, field
+from datetime import datetime
 from fnmatch import fnmatch
 from pathlib import Path
 
 SKIP = {"node_modules", "venv", "__pycache__", "site-packages", "templates", "backups"}
 LOG_NAME = re.compile(r"(?:^|[^a-z])dev(?:elopment)?[ _-]?log(?:\.md)?$", re.IGNORECASE)
 TIMEOUT = 20
+
+
+def printable(text: str) -> str:
+    """A file name's bytes needn't be UTF-8, and the page can only hold text that is."""
+    return text.encode("utf-8", "backslashreplace").decode()
 
 
 class GitError(Exception):
@@ -180,7 +186,8 @@ def read_repo(
         path = common.parent  # the main worktree, whichever one was found first
     repo = Repo(path.name, path)
     refs = _refs(path)
-    worktrees, detached = _worktrees(path)
+    worktrees, detached, unreadable = _worktrees(path)
+    repo.problems += unreadable
     history = repo.history
     if refs or detached:
         form = "--format=%H%x1f%P%x1f%T%x1f%aI%x1f%an%x1f%ae%x1f%s"
@@ -194,6 +201,10 @@ def read_repo(
             history.parents[hash_] = parents.split()
             history.tree[hash_] = tree
             if name.lower() in authors or email.lower() in authors:
+                try:
+                    datetime.fromisoformat(when)
+                except ValueError:
+                    raise ValueError(f"commit {hash_[:8]} has no readable date") from None
                 repo.commits.append(Commit(hash_, when, subject))
         if not repo.commits:
             return None
@@ -343,9 +354,9 @@ def group_branches(branches: list[Branch], history: History, in_main: set[str]) 
     return sorted(leads, key=lambda b: (b.day, b.name), reverse=True)
 
 
-def _worktrees(path: Path) -> tuple[list[Path], list[str]]:
-    """The folders, and the commits of those that aren't on a branch."""
-    folders, detached = [], []
+def _worktrees(path: Path) -> tuple[list[Path], list[str], list[str]]:
+    """The folders, the commits of those that aren't on a branch, and what couldn't be read."""
+    folders, detached, unreadable = [], [], []
     for block in git(path, "worktree", "list", "--porcelain").split("\n\n"):
         fields = block.strip().splitlines()
         if not fields or "bare" in fields:
@@ -353,6 +364,8 @@ def _worktrees(path: Path) -> tuple[list[Path], list[str]]:
         folder = Path(fields[0].removeprefix("worktree "))
         if folder.is_dir():
             folders.append(folder)
+        elif "\ufffd" in str(folder):  # git's output was read as UTF-8
+            unreadable.append(f"the worktree {folder.name} wasn't checked: not a valid UTF-8 name")
         if "detached" in fields:
             detached += [f.removeprefix("HEAD ") for f in fields if f.startswith("HEAD ")]
-    return folders, detached
+    return folders, detached, unreadable

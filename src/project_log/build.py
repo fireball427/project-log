@@ -20,6 +20,7 @@ from .gitrepos import (
     find_places,
     group_branches,
     plain_remote,
+    printable,
     read_repo,
 )
 from .start import start_here
@@ -153,13 +154,17 @@ def read_log(path: Path) -> list[Entry]:
         day = file.stem[:10]
         if valid_day(day):
             found = parse_log(text(file), day)
-            found[0].title = found[0].title or file.stem[10:].strip(" -_")
+            found[0].title = found[0].title or printable(file.stem[10:].strip(" -_"))
             entries += found
     return sorted(entries, key=lambda e: e.day, reverse=True)
 
 
 def collect(config: Config, today: date, say: Callable[[str], None] = print) -> dict[str, Any]:
     folders, log_paths, problems = find_places(config.roots, config.depth, config.ignore)
+    unnamable = [p for p in folders + log_paths if printable(str(p)) != str(p)]
+    problems += [f"{p}: not read, as its name isn't valid UTF-8" for p in unnamable]
+    folders = [p for p in folders if p not in unnamable]
+    log_paths = [p for p in log_paths if p not in unnamable]
 
     def shared(folder: Path) -> Path | str:
         try:
@@ -252,7 +257,7 @@ def collect(config: Config, today: date, say: Callable[[str], None] = print) -> 
         "quietAfter": config.quiet_after,
         "projects": projects,
         "start": start_here(projects, today),
-        "problems": sorted(problems),
+        "problems": sorted(map(printable, problems)),
     }
 
 

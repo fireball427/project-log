@@ -81,6 +81,8 @@ A branch that is checked out in a folder says so, because git refuses to delete 
 | Same date twice in a log | Both entries kept, one star |
 | Oldest-first and newest-first logs | Order is worked out from the dates |
 | Git fails or takes over 20 seconds | That repository is named under "Couldn't read" |
+| A commit of yours has no readable date | Its repository is named and left out |
+| A repository, worktree or log path isn't valid UTF-8 | Named, with the bytes escaped, and not read. In a daily log's file name they are only escaped |
 
 ## Decisions
 - A separate page, not a Local RAG tab: it must open when Local RAG and Ollama are off.
