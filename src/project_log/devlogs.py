@@ -54,6 +54,8 @@ def section_kind(label: str) -> str:
 
 
 def valid_day(text: str) -> bool:
+    if not DATE.fullmatch(text):  # fromisoformat also takes week and compact dates
+        return False
     try:
         date.fromisoformat(text)
     except ValueError:

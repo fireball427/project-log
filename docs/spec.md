@@ -78,6 +78,7 @@ A branch that is checked out in a folder says so, because git refuses to delete 
 | Repository or worktree with its own filter programs | Named; uncommitted files there aren't checked, as git would run them. Filters from the user's global or system settings still run |
 | Submodule | Its parent only compares the submodule's commit, so changes inside it are seen when it is read as its own repository, within the search depth |
 | Log with no dates | Named as a log that couldn't be read |
+| A date in another form, such as a week (`2026-W51`) | Not read as a date: only YYYY-MM-DD |
 | Same date twice in a log | Both entries kept, one star |
 | Oldest-first and newest-first logs | Order is worked out from the dates |
 | Git fails or takes over 20 seconds | That repository is named under "Couldn't read" |
