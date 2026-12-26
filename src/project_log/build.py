@@ -166,12 +166,11 @@ def read_log(path: Path) -> list[Entry]:
     return sorted(entries, key=lambda e: e.day, reverse=True)
 
 
-def collect(config: Config, today: date, say: Callable[[str], None] = print) -> dict[str, Any]:
-    folders, log_paths, problems = find_places(config.roots, config.depth, config.ignore)
-    unnamable = [p for p in folders + log_paths if printable(str(p)) != str(p)]
-    problems += [f"{p}: not read, as its name isn't valid UTF-8" for p in unnamable]
-    folders = [p for p in folders if p not in unnamable]
-    log_paths = [p for p in log_paths if p not in unnamable]
+def _read_repos(
+    config: Config, folders: list[Path], say: Callable[[str], None]
+) -> tuple[dict[Path, Path | str], dict[Path, Repo | None | str], list[str]]:
+    """Each folder's shared .git folder, what was read from each of those, and what couldn't be."""
+    problems: list[str] = []
 
     def shared(folder: Path) -> Path | str:
         try:
@@ -196,17 +195,25 @@ def collect(config: Config, today: date, say: Callable[[str], None] = print) -> 
         results = dict(zip(first, pool.map(read, first.items()), strict=True))
 
     problems += [result for result in results.values() if isinstance(result, str)]
-    found = [result for result in results.values() if isinstance(result, Repo)]
-    problems += [f"{repo.path}: {problem}" for repo in found for problem in repo.problems]
-    label_repos(found)
-    called = join_clones(found)
-    repos: dict[str, list[Repo]] = {}
-    for repo in found:
-        repos.setdefault(project_key(called[repo.path], config.aliases), []).append(repo)
+    for result in results.values():
+        if isinstance(result, Repo):
+            problems += [f"{result.path}: {problem}" for problem in result.problems]
     others = sorted(p.name for c, p in first.items() if results[c] is None)
     if others:
         say(f"Left out, no commits by you: {', '.join(others)}")
+    return commons, results, problems
 
+
+def _read_logs(
+    config: Config,
+    today: date,
+    log_paths: list[Path],
+    commons: dict[Path, Path | str],
+    results: dict[Path, Repo | None | str],
+    called: dict[Path, str],
+) -> tuple[dict[str, list[Entry]], dict[str, str], list[str]]:
+    """Each project's log entries and the name its log gives it, and what couldn't be read."""
+    problems: list[str] = []
     logs: dict[str, list[Entry]] = {}
     names: dict[str, str] = {}
     # A log tracked in git appears once per worktree.
@@ -245,7 +252,38 @@ def collect(config: Config, today: date, say: Callable[[str], None] = print) -> 
             key = project_key(name, config.aliases)
             logs.setdefault(key, []).extend(entries)
             names.setdefault(key, without_notes(name))
+    return logs, names, problems
 
+
+def collect(config: Config, today: date, say: Callable[[str], None] = print) -> dict[str, Any]:
+    folders, log_paths, problems = find_places(config.roots, config.depth, config.ignore)
+    unnamable = [p for p in folders + log_paths if printable(str(p)) != str(p)]
+    problems += [f"{p}: not read, as its name isn't valid UTF-8" for p in unnamable]
+    folders = [p for p in folders if p not in unnamable]
+    log_paths = [p for p in log_paths if p not in unnamable]
+
+    commons, results, unread = _read_repos(config, folders, say)
+    problems += unread
+    found = [result for result in results.values() if isinstance(result, Repo)]
+    label_repos(found)
+    called = join_clones(found)
+    repos: dict[str, list[Repo]] = {}
+    for repo in found:
+        repos.setdefault(project_key(called[repo.path], config.aliases), []).append(repo)
+    logs, names, unread = _read_logs(config, today, log_paths, commons, results, called)
+    problems += unread
+    return _page_data(config, today, repos, logs, names, called, problems)
+
+
+def _page_data(
+    config: Config,
+    today: date,
+    repos: dict[str, list[Repo]],
+    logs: dict[str, list[Entry]],
+    names: dict[str, str],
+    called: dict[Path, str],
+    problems: list[str],
+) -> dict[str, Any]:
     since = (today - timedelta(days=config.days - 1)).isoformat()
     quiet_before = (today - timedelta(days=config.quiet_after)).isoformat()
     projects = [
