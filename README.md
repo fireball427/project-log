@@ -81,6 +81,8 @@ uv run pytest
 uv run ruff check . && uv run ruff format --check . && uv run mypy
 ```
 
+The tests of the page's own script need [Node](https://nodejs.org/) and are skipped without it.
+
 The rules it follows are in [docs/spec.md](docs/spec.md).
 
 ## License
