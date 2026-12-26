@@ -622,3 +622,14 @@ def test_a_worktree_whose_name_is_not_utf8_is_named(box: Sandbox) -> None:
     render(data).encode()
     (problem,) = data["problems"]
     assert "app" in problem and "valid UTF-8" in problem
+
+
+def test_a_branch_amended_today_is_not_suggested_as_waiting(box: Sandbox) -> None:
+    repo = box.repo("app")
+    box.commit(repo, "a")
+    box.git(repo, "switch", "-qc", "feature")
+    box.commit(repo, "b", "2026-12-20")
+    box.git(repo, "commit", "-q", "--amend", "--no-edit", when="2026-12-25T09:00:00+02:00")
+    data = box.collect()
+    assert data["projects"][0]["branches"][0]["day"] == "2026-12-20"
+    assert data["start"]["Finish"] == []

@@ -56,7 +56,7 @@ def _waiting(projects: list[dict[str, Any]], today: date) -> list[Candidate]:
         (branch["commits"], branch["day"], branch, project)
         for project in projects
         for branch in project["branches"]
-        if branch["day"] < today.isoformat()
+        if branch["touched"] < today.isoformat()
     ]
     found.sort(key=lambda f: (f[0], f[1]), reverse=True)
     return [

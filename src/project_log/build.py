@@ -361,6 +361,7 @@ def _project(
                 "repo": repo.label,
                 "name": b.name,
                 "day": b.day,
+                "touched": b.touched,
                 "commits": len(b.new),
                 "unpushed": b.unpushed,
                 "includes": b.includes,
