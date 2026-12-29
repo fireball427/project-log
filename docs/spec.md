@@ -19,6 +19,11 @@ projects, and what did I leave unfinished?
   another list of changed files, another status or another text.
 - **Quiet projects:** untouched for 14 days; folded away, never hidden without a count.
 
+## First run
+Without a `config.toml`, a run in a terminal asks which folder holds the projects, takes the name and
+email from git's settings (or asks, if there are none), and writes the file. It never replaces one.
+Without a terminal it only says that the settings are missing.
+
 ## Refresh to update
 With `--serve`, every browser refresh rebuilds the page from the folders as they are then. A rebuild
 that fails shows why, not an older page. The server answers only this machine, serves only the page,

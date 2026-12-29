@@ -18,7 +18,9 @@ if [ "${1:-}" = --remove ]; then
   exit
 fi
 
-uv=$(command -v uv)
+uv=$(command -v uv) || { echo "uv is needed: https://docs.astral.sh/uv/" >&2; exit 1; }
+# The first run asks for the settings, which the server at login can't do.
+[ -f "$here/config.toml" ] || (cd "$here" && "$uv" run --locked project-log)
 mkdir -p "$(dirname "$service")" "$(dirname "$login")" "$(dirname "$menu")"
 cat >"$service" <<UNIT
 [Unit]

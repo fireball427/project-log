@@ -14,9 +14,11 @@ from typing import Any
 from .build import collect
 from .config import ConfigError, load
 from .serve import HOST, make_server
+from .setup import write_config
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
+DEFAULT_CONFIG = ROOT / "config.toml"
 
 
 def render(data: dict[str, Any]) -> str:
@@ -64,15 +66,18 @@ def main() -> int:
         if isinstance(stream, io.TextIOWrapper):
             stream.reconfigure(encoding="utf-8", errors="backslashreplace")
     parser = argparse.ArgumentParser(prog="project-log", description="Builds the project log page.")
-    parser.add_argument("--config", type=Path, default=ROOT / "config.toml")
+    parser.add_argument("--config", type=Path, default=DEFAULT_CONFIG)
     parser.add_argument("--out", type=Path, default=ROOT / "out" / "index.html")
     parser.add_argument("--open", action="store_true", help="open the page when it is built")
     parser.add_argument("--serve", action="store_true", help="rebuild on every browser refresh")
     parser.add_argument("--port", type=int, default=8765, help="for --serve")
     args = parser.parse_args()
-    if args.serve:
-        return serve(args.config, args.out, args.port, args.open)
     try:
+        # Without a terminal, such as at login, nobody can answer.
+        if args.config == DEFAULT_CONFIG and not args.config.exists() and sys.stdin.isatty():
+            write_config(args.config, ROOT / "config.example.toml", input)
+        if args.serve:
+            return serve(args.config, args.out, args.port, args.open)
         data, _ = build_page(args.config, args.out)
     except ConfigError as error:
         print(error, file=sys.stderr)
