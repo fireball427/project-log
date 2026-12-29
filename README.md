@@ -3,14 +3,24 @@
 One page that shows what happened across all your projects, and what is still unfinished. It reads
 git and your dev logs, so there is nothing to fill in.
 
-![The page, with invented projects: a thread of days for each project on the left, and what is still unfinished on the right](assets/screenshot.png)
+![Opening a day, hiding a suggestion, searching, and showing one project, all with invented projects](assets/demo.gif)
+
+```
+git clone https://github.com/fireball427/project-log.git
+cd project-log
+uv run project-log --open
+```
+
+You need git and [uv](https://docs.astral.sh/uv/), on Linux or Windows. The first run asks which
+folder holds your projects and finds your commits by the name and email in git's settings.
+
+## What it shows
 
 - Each project is a thread, newest work at the top. A thread that stops low on the page has gone cold.
 - Each star is a day of work: bigger with more commits, flared if a dev log was written, with a
   hollow ring if a branch from that day isn't merged. Choose one to read the log and the commits.
 - **Loose ends** lists branches not merged, commits not pushed, files not committed, and the latest
   "open" and "next" from each dev log.
-
 - **Start here** picks up to three things: what could be lost, what is nearly done, and where you left
   off. [docs/spec.md](docs/spec.md) says how.
 - **Could be cleaned up** names branches that probably aren't needed any more, and why. The page never
@@ -21,49 +31,35 @@ git and your dev logs, so there is nothing to fill in.
 It only reads your folders. It doesn't use the network, so "pushed" and "merged" are as of your last
 `git fetch`.
 
-## Run it
+## Ways to run it
 
-You need git and [uv](https://docs.astral.sh/uv/). Once, copy `config.example.toml` to `config.toml`
-and set your folders and names. Then double-click `log.cmd`, or run:
+| You want | Do this |
+|---|---|
+| Build the page and open it | `uv run project-log --open`, or double-click `log.cmd` on Windows |
+| Rebuild it on every browser refresh | `uv run project-log --serve --open`, and leave it running (Ctrl+C stops it) |
+| Have it open at every login (Linux with systemd) | `sh autostart.sh` |
+| An icon on the desktop (Windows) | `powershell -ExecutionPolicy Bypass -File shortcut.ps1` |
 
-```
-uv run --locked project-log --open
-```
-
-`authors` must list the `user.name` or `user.email` your commits carry, as `git config user.name` and
-`git config user.email` show them. A repository without a commit by one of them is left out.
-
-Folders named `node_modules`, `venv`, `__pycache__`, `site-packages`, `templates` or `backups`, and
-those starting with a dot, are not searched.
-
-To have a browser refresh rebuild the page, add `--serve` and leave it running (Ctrl+C stops it):
-
-```
-uv run --locked project-log --serve --open
-```
-
-The address is `http://127.0.0.1:8765/`. Your browser keeps hidden items per address, so those
-hidden in the file version show again here.
-
-On Linux, this starts that server at every login and opens the page in a window of its own (your
-Chromium-based browser without tabs or address bar; press F5 to refresh):
-
-```
-sh autostart.sh
-```
-
-It needs systemd. "Project log" in your apps opens the window again. `sh autostart.sh --remove`
-undoes it, and `journalctl --user -u project-log` shows why the server didn't start.
-
-For an icon on the desktop (Windows), run this once:
-
-```
-powershell -ExecutionPolicy Bypass -File shortcut.ps1
-```
+`autostart.sh` starts the server at login and opens the page in a window of its own, in a
+Chromium-based browser if you have one. "Project log" in your apps opens the window again.
+`sh autostart.sh --remove` undoes it, and `journalctl --user -u project-log` shows why the server
+didn't start.
 
 The page is written to `out/index.html`. It quotes your notes and is kept out of git: don't share it.
+With `--serve` it is at `http://127.0.0.1:8765/`, which only your own computer can open. Your browser
+keeps hidden items per address, so those hidden in the file show again there.
 
 Keys: `/` searches, the up and down arrows move between days, `Esc` goes back.
+
+## Settings
+
+They are in `config.toml`, which the first run writes. Each one is explained there and in
+[config.example.toml](config.example.toml).
+
+- `authors` must list the `user.name` or `user.email` your commits carry. A repository without a
+  commit by one of them is left out, so add any older names or emails you have used.
+- Folders named `node_modules`, `venv`, `__pycache__`, `site-packages`, `templates` or `backups`, and
+  those starting with a dot, are not searched.
 
 ## Dev logs it understands
 
