@@ -1,64 +1,21 @@
 """The spec's rules, checked against real git repositories."""
 
 import os
-import subprocess
-from datetime import date
 from pathlib import Path
 from typing import Any
 
 import pytest
+from sandbox import Sandbox
 
 from project_log import gitrepos
-from project_log.build import collect, project_key
-from project_log.config import Config, ConfigError, load
+from project_log.__main__ import render
+from project_log.build import project_key
+from project_log.config import ConfigError, load
 from project_log.gitrepos import plain_remote
-
-TODAY = date(2026, 12, 25)
 
 
 def texts(points: dict[str, Any]) -> tuple[str, list[str]]:
     return points["day"], [item["text"] for item in points["items"]]
-
-
-class Sandbox:
-    def __init__(self, root: Path) -> None:
-        self.root = root
-
-    def git(self, folder: str, *args: str, when: str = "2026-12-24T10:00:00+02:00") -> str:
-        env = os.environ | {
-            "GIT_AUTHOR_DATE": when,
-            "GIT_COMMITTER_DATE": when,
-            "GIT_CONFIG_GLOBAL": os.devnull,
-            "GIT_CONFIG_NOSYSTEM": "1",
-        }
-        identity = ["-c", "user.name=Me", "-c", "user.email=me@example.com"]
-        command = ["git", *identity, "-C", str(self.root / folder), *args]
-        return subprocess.run(command, env=env, check=True, capture_output=True, text=True).stdout
-
-    def repo(self, name: str) -> str:
-        (self.root / name).mkdir(parents=True)
-        self.git(name, "init", "-q", "-b", "main")
-        return name
-
-    def commit(self, repo: str, file: str, day: str = "2026-12-24", hour: int = 10) -> None:
-        (self.root / repo / file).write_text(file, encoding="utf-8")
-        self.git(repo, "add", "-A")
-        self.git(repo, "commit", "-qm", f"add {file}", when=f"{day}T{hour:02}:00:00+02:00")
-
-    def collect(self, **settings: Any) -> dict[str, Any]:
-        config = Config([self.root], {"me"}, **settings)
-        return collect(config, TODAY, say=lambda _: None)
-
-    def project(self, name: str, **settings: Any) -> dict[str, Any]:
-        found = [p for p in self.collect(**settings)["projects"] if p["name"] == name]
-        assert len(found) == 1
-        project: dict[str, Any] = found[0]
-        return project
-
-
-@pytest.fixture
-def box(tmp_path: Path) -> Sandbox:
-    return Sandbox(tmp_path / "work")
 
 
 def test_the_worked_example(box: Sandbox) -> None:
@@ -481,7 +438,7 @@ def test_every_spelling_of_a_remote_is_the_same(url: str) -> None:
 
 
 def test_project_names_and_aliases() -> None:
-    assert project_key("Clip Channel_Harness notes", {}) == "clip-channel-harness"
+    assert project_key("Paper Lantern_Workshop notes", {}) == "paper-lantern-workshop"
     assert project_key("App Data", {"app-data": "App"}) == "app"
 
 
@@ -501,3 +458,185 @@ def test_settings_are_checked(tmp_path: Path) -> None:
 
 def test_the_example_settings_load() -> None:
     assert load(Path(__file__).parents[1] / "config.example.toml").days == 90
+
+
+def marking_filter(box: Sandbox) -> tuple[Path, str]:
+    """A filter program that leaves a file behind when git runs it."""
+    marker = box.root.parent / "ran"
+    return marker, f"touch '{marker.as_posix()}'; cat"
+
+
+def filtered_repo(box: Sandbox, name: str) -> str:
+    repo = box.repo(name)
+    (box.root / repo / ".gitattributes").write_text("* filter=x\n", encoding="utf-8")
+    box.commit(repo, "a")
+    return repo
+
+
+def test_a_submodules_filter_programs_do_not_run(box: Sandbox) -> None:
+    filtered_repo(box, "../part")
+    repo = box.repo("app")
+    add = ["submodule", "add", "-q", "../../part", "part"]
+    box.git(repo, "-c", "protocol.file.allow=always", *add)
+    box.git(repo, "commit", "-qm", "add part")
+    marker, program = marking_filter(box)
+    box.git("app/part", "config", "filter.x.clean", program)
+    (box.root / "app" / "part" / "a").write_text("b", encoding="utf-8")
+    box.collect(depth=1)  # only the parent is read
+    assert not marker.exists()
+    data = box.collect()
+    assert not marker.exists()
+    (problem,) = data["problems"]
+    assert "part" in problem and "filter programs" in problem
+
+
+@pytest.mark.parametrize("how", ["config.worktree", "includeIf"])
+def test_a_worktrees_own_filter_programs_do_not_run(box: Sandbox, how: str) -> None:
+    repo = filtered_repo(box, "app")
+    box.git(repo, "worktree", "add", "-q", "../app-wt", "-b", "side")
+    marker, program = marking_filter(box)
+    if how == "config.worktree":
+        box.git(repo, "config", "extensions.worktreeConfig", "true")
+        box.git("app-wt", "config", "--worktree", "filter.x.clean", program)
+    else:
+        extra = box.root.parent / "extra.config"
+        box.git(repo, "config", "--file", str(extra), "filter.x.clean", program)
+        box.git(repo, "config", "includeIf.onbranch:side.path", extra.as_posix())
+    (box.root / "app-wt" / "a").write_text("b", encoding="utf-8")
+    (box.root / repo / "new").write_text("x", encoding="utf-8")
+    data = box.collect()
+    assert not marker.exists()
+    (problem,) = data["problems"]
+    assert "app" in problem and "app-wt has its own filter programs" in problem
+    # The other worktree is still checked.
+    assert [d["folder"] for d in data["projects"][0]["dirty"]] == ["app"]
+
+
+def test_the_users_own_filter_programs_still_run(
+    monkeypatch: pytest.MonkeyPatch, box: Sandbox
+) -> None:
+    repo = filtered_repo(box, "app")
+    marker, program = marking_filter(box)
+    settings = box.root.parent / "global.config"
+    box.git(repo, "config", "--file", str(settings), "filter.x.clean", program)
+    monkeypatch.setenv("GIT_CONFIG_GLOBAL", str(settings))
+    (box.root / repo / "a").write_text("b", encoding="utf-8")
+    data = box.collect()
+    assert data["problems"] == []
+    assert marker.exists()
+
+
+def test_a_commit_without_a_readable_date_names_its_repository(box: Sandbox) -> None:
+    box.commit(box.repo("good"), "a")
+    repo = box.repo("broken")
+    box.commit(repo, "a")
+    tree = box.git(repo, "rev-parse", "HEAD^{tree}").strip()
+    body = f"tree {tree}\nauthor Me <me@example.com> garbage +0200\n"
+    body += "committer Me <me@example.com> 1700000000 +0200\n\nbad\n"
+    (box.root.parent / "commit").write_bytes(body.encode())
+    write = ["hash-object", "-t", "commit", "-w", "--literally", "../../commit"]
+    box.git(repo, "update-ref", "refs/heads/main", box.git(repo, *write).strip())
+    data = box.collect()
+    assert [p["name"] for p in data["projects"]] == ["good"]
+    (problem,) = data["problems"]
+    assert "broken" in problem and "no readable date" in problem
+
+
+def badly_named(path: Path) -> Path:
+    """Renames to a name that isn't valid UTF-8."""
+    try:
+        return path.rename(path.with_name(os.fsdecode(path.name.encode() + b"-\xff")))
+    except (OSError, UnicodeError):
+        pytest.skip("this filesystem refuses such names")
+
+
+def test_names_that_are_not_utf8_are_named_and_the_page_still_builds(box: Sandbox) -> None:
+    box.commit(box.repo("good"), "a")
+    box.commit(box.repo("bad"), "a")
+    badly_named(box.root / "bad")
+    (box.root / "notes").mkdir()
+    (box.root / "notes" / "DEVLOG.md").write_text("## 2026-12-24\n- x\n", encoding="utf-8")
+    badly_named(box.root / "notes")
+    daily = box.root / "daily" / "Dev log"
+    daily.mkdir(parents=True)
+    (daily / "2026-12-24 topic.md").write_text("- x\n", encoding="utf-8")
+    (daily / "2026-12-24 topic.md").rename(daily / os.fsdecode(b"2026-12-24 t\xff.md"))
+    data = box.collect()
+    render(data).encode()
+    assert sorted(p["name"] for p in data["projects"]) == ["daily", "good"]
+    assert len(data["problems"]) == 2
+    assert all("valid UTF-8" in problem for problem in data["problems"])
+
+
+def test_a_worktree_whose_name_is_not_utf8_is_named(box: Sandbox) -> None:
+    repo = box.repo("app")
+    box.commit(repo, "a")
+    box.git(repo, "worktree", "add", "-q", "../../away", "-b", "side")
+    moved = badly_named(box.root.parent / "away")
+    box.git(repo, "worktree", "repair", str(moved))
+    data = box.collect()
+    render(data).encode()
+    (problem,) = data["problems"]
+    assert "app" in problem and "valid UTF-8" in problem
+
+
+def test_a_branch_amended_today_is_not_suggested_as_waiting(box: Sandbox) -> None:
+    repo = box.repo("app")
+    box.commit(repo, "a")
+    box.git(repo, "switch", "-qc", "feature")
+    box.commit(repo, "b", "2026-12-20")
+    box.git(repo, "commit", "-q", "--amend", "--no-edit", when="2026-12-25T09:00:00+02:00")
+    data = box.collect()
+    assert data["projects"][0]["branches"][0]["day"] == "2026-12-20"
+    assert data["start"]["Finish"] == []
+
+
+def test_untitled_entries_of_one_day_in_two_worktrees_are_both_kept(box: Sandbox) -> None:
+    repo = box.repo("app")
+    log = box.root / repo / "DEVLOG.md"
+    log.write_text("## 2026-12-24\n- shared\n", encoding="utf-8")
+    box.commit(repo, "a")
+    box.git(repo, "worktree", "add", "-q", "../app-wt", "-b", "side")
+    other = box.root / "app-wt" / "DEVLOG.md"
+    days = box.project("app")["days"]
+    assert len(days["2026-12-24"]["log"]) == 1
+    log.write_text("## 2026-12-24\n- here\n", encoding="utf-8")
+    other.write_text("## 2026-12-24\n- there\n", encoding="utf-8")
+    entries = box.project("app")["days"]["2026-12-24"]["log"]
+    assert sorted(s["text"] for e in entries for s in e["sections"]) == ["- here", "- there"]
+
+
+def test_a_titled_entry_edited_in_one_worktree_appears_once(box: Sandbox) -> None:
+    repo = box.repo("app")
+    log = box.root / repo / "DEVLOG.md"
+    log.write_text("## 2026-12-24 - api\n- first\n", encoding="utf-8")
+    box.commit(repo, "a")
+    box.git(repo, "worktree", "add", "-q", "../app-wt", "-b", "side")
+    other = box.root / "app-wt" / "DEVLOG.md"
+    other.write_text("## 2026-12-24 - api\n- edited\n", encoding="utf-8")
+    os.utime(log, (1, 1))
+    (entry,) = box.project("app")["days"]["2026-12-24"]["log"]
+    assert entry["sections"][0]["text"] == "- edited"
+
+
+def test_a_branch_with_the_same_files_as_another_says_so(box: Sandbox) -> None:
+    repo = box.repo("app")
+    box.commit(repo, "a", "2026-12-01")
+    for name in ("one", "two"):
+        box.git(repo, "switch", "-qc", name, "main")
+        (box.root / repo / "b").write_text("b", encoding="utf-8")
+        box.git(repo, "add", "-A")
+        box.git(repo, "commit", "-qm", f"b on {name}", when="2026-12-02T10:00:00+02:00")
+    (item,) = box.project("app")["cleanup"]
+    other = {"one": "two", "two": "one"}[item["name"]]
+    assert item["why"] == f"it has the same files as {other}"
+
+
+def test_aliases_join_two_folders(box: Sandbox) -> None:
+    box.commit(box.repo("lamp"), "a")
+    site = box.repo("lamp-website")
+    box.commit(site, "b", hour=11)
+    (project,) = box.collect(aliases={"Lamp Website": "lamp"})["projects"]
+    assert project["id"] == "lamp"
+    assert sorted(r["repo"] for r in project["noRemote"]) == ["lamp", "lamp-website"]
+    assert len(project["days"]["2026-12-24"]["commits"]) == 2

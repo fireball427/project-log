@@ -20,6 +20,7 @@ from .gitrepos import (
     find_places,
     group_branches,
     plain_remote,
+    printable,
     read_repo,
 )
 from .start import start_here
@@ -32,6 +33,11 @@ SETTLED_AFTER = 7
 FORGOTTEN_AFTER = 30
 
 
+def without_notes(name: str) -> str:
+    """A "shop notes" folder belongs to the project "shop"."""
+    return re.sub(r"[\s_-]+notes$", "", name, flags=re.IGNORECASE)
+
+
 def project_key(name: str, aliases: dict[str, str]) -> str:
     def plain(text: str) -> str:
         return re.sub(r"[\s_-]+", "-", text.lower()).strip("-")
@@ -39,7 +45,7 @@ def project_key(name: str, aliases: dict[str, str]) -> str:
     known = {plain(old): plain(new) for old, new in aliases.items()}
     key = plain(name)
     key = known.get(key, key)
-    key = re.sub(r"-notes$", "", key)
+    key = without_notes(key)
     return known.get(key, key)
 
 
@@ -83,22 +89,16 @@ def join_clones(repos: list[Repo]) -> dict[Path, str]:
         in_main = set().union(*(clone.in_main for clone in sure))
         on_remote = set().union(*(clone.on_remote for clone in clones))
 
-        def unfinished(
-            branch: Branch,
-            history: History = history,
-            in_main: set[str] = in_main,
-        ) -> bool:
-            if branch.tip in in_main:
-                branch.proof = "commits"
-            elif history.files_in_main(branch.tip, in_main):
-                branch.proof = "files"
-            return not (branch.tip in in_main or history.files_in_main(branch.tip, in_main))
-
-        left = [b for clone in clones for b in clone.branches]
-        if len(clones) > 1:
-            for clone in clones:
-                clone.finished += [b for b in clone.branches if not unfinished(b)]
-            left = [b for b in left if unfinished(b)]
+        left = []
+        for clone in clones:
+            for branch in clone.branches:
+                # A single clone has already been compared with its own main.
+                proof = history.proof(branch.tip, in_main) if len(clones) > 1 else ""
+                if proof:
+                    branch.proof = proof
+                    clone.finished.append(branch)
+                else:
+                    left.append(branch)
         leads = {id(b) for b in group_branches(left, history, in_main)}
         for clone in clones:
             clone.covered = [b for b in clone.branches if b.inside]
@@ -135,10 +135,18 @@ def label_repos(repos: list[Repo]) -> None:
 def merge_copies(copies: list[list[Entry]]) -> list[Entry]:
     """One log as it stands in several worktrees. The copy with the newest entry leads, and the
     others add the entries it lacks."""
+
+    def mark(entry: Entry) -> tuple[object, ...]:
+        if entry.title:
+            return entry.day, entry.title
+        # Without a title, only the text tells two entries of a day apart.
+        parts = ((s.kind, s.label, "\n".join(s.lines).strip("\n")) for s in entry.sections)
+        return entry.day, "", *parts
+
     merged: list[Entry] = []
     for entries in sorted(copies, key=lambda c: max((e.day for e in c), default=""), reverse=True):
-        known = {(e.day, e.title) for e in merged}
-        merged += [e for e in entries if (e.day, e.title) not in known]
+        known = {mark(e) for e in merged}
+        merged += [e for e in entries if mark(e) not in known]
     return sorted(merged, key=lambda e: e.day, reverse=True)
 
 
@@ -153,13 +161,16 @@ def read_log(path: Path) -> list[Entry]:
         day = file.stem[:10]
         if valid_day(day):
             found = parse_log(text(file), day)
-            found[0].title = found[0].title or file.stem[10:].strip(" -_")
+            found[0].title = found[0].title or printable(file.stem[10:].strip(" -_"))
             entries += found
     return sorted(entries, key=lambda e: e.day, reverse=True)
 
 
-def collect(config: Config, today: date, say: Callable[[str], None] = print) -> dict[str, Any]:
-    folders, log_paths, problems = find_places(config.roots, config.depth, config.ignore)
+def _read_repos(
+    config: Config, folders: list[Path], say: Callable[[str], None]
+) -> tuple[dict[Path, Path | str], dict[Path, Repo | None | str], list[str]]:
+    """Each folder's shared .git folder, what was read from each of those, and what couldn't be."""
+    problems: list[str] = []
 
     def shared(folder: Path) -> Path | str:
         try:
@@ -184,17 +195,25 @@ def collect(config: Config, today: date, say: Callable[[str], None] = print) -> 
         results = dict(zip(first, pool.map(read, first.items()), strict=True))
 
     problems += [result for result in results.values() if isinstance(result, str)]
-    found = [result for result in results.values() if isinstance(result, Repo)]
-    problems += [f"{repo.path}: {problem}" for repo in found for problem in repo.problems]
-    label_repos(found)
-    called = join_clones(found)
-    repos: dict[str, list[Repo]] = {}
-    for repo in found:
-        repos.setdefault(project_key(called[repo.path], config.aliases), []).append(repo)
+    for result in results.values():
+        if isinstance(result, Repo):
+            problems += [f"{result.path}: {problem}" for problem in result.problems]
     others = sorted(p.name for c, p in first.items() if results[c] is None)
     if others:
         say(f"Left out, no commits by you: {', '.join(others)}")
+    return commons, results, problems
 
+
+def _read_logs(
+    config: Config,
+    today: date,
+    log_paths: list[Path],
+    commons: dict[Path, Path | str],
+    results: dict[Path, Repo | None | str],
+    called: dict[Path, str],
+) -> tuple[dict[str, list[Entry]], dict[str, str], list[str]]:
+    """Each project's log entries and the name its log gives it, and what couldn't be read."""
+    problems: list[str] = []
     logs: dict[str, list[Entry]] = {}
     names: dict[str, str] = {}
     # A log tracked in git appears once per worktree.
@@ -232,8 +251,39 @@ def collect(config: Config, today: date, say: Callable[[str], None] = print) -> 
         if entries:
             key = project_key(name, config.aliases)
             logs.setdefault(key, []).extend(entries)
-            names.setdefault(key, re.sub(r"[ _-]+notes$", "", name, flags=re.IGNORECASE))
+            names.setdefault(key, without_notes(name))
+    return logs, names, problems
 
+
+def collect(config: Config, today: date, say: Callable[[str], None] = print) -> dict[str, Any]:
+    folders, log_paths, problems = find_places(config.roots, config.depth, config.ignore)
+    unnamable = [p for p in folders + log_paths if printable(str(p)) != str(p)]
+    problems += [f"{p}: not read, as its name isn't valid UTF-8" for p in unnamable]
+    folders = [p for p in folders if p not in unnamable]
+    log_paths = [p for p in log_paths if p not in unnamable]
+
+    commons, results, unread = _read_repos(config, folders, say)
+    problems += unread
+    found = [result for result in results.values() if isinstance(result, Repo)]
+    label_repos(found)
+    called = join_clones(found)
+    repos: dict[str, list[Repo]] = {}
+    for repo in found:
+        repos.setdefault(project_key(called[repo.path], config.aliases), []).append(repo)
+    logs, names, unread = _read_logs(config, today, log_paths, commons, results, called)
+    problems += unread
+    return _page_data(config, today, repos, logs, names, called, problems)
+
+
+def _page_data(
+    config: Config,
+    today: date,
+    repos: dict[str, list[Repo]],
+    logs: dict[str, list[Entry]],
+    names: dict[str, str],
+    called: dict[Path, str],
+    problems: list[str],
+) -> dict[str, Any]:
     since = (today - timedelta(days=config.days - 1)).isoformat()
     quiet_before = (today - timedelta(days=config.quiet_after)).isoformat()
     projects = [
@@ -252,7 +302,7 @@ def collect(config: Config, today: date, say: Callable[[str], None] = print) -> 
         "quietAfter": config.quiet_after,
         "projects": projects,
         "start": start_here(projects, today),
-        "problems": sorted(problems),
+        "problems": sorted(map(printable, problems)),
     }
 
 
@@ -307,15 +357,11 @@ def _project(
 ) -> dict[str, Any]:
     entries = sorted(entries, key=lambda e: e.day, reverse=True)
     commits = unique_commits([c for repo in repos for c in repo.commits])
-    code = [r for r in repos if r.commits and not re.search(r"[ _-]notes$", r.name, re.IGNORECASE)]
+    code = [r for r in repos if r.commits and without_notes(r.name) == r.name]
     if code:
         name = called[max(code, key=lambda r: max(c.when for c in r.commits)).path]
     else:
-        name = (
-            log_name
-            if entries or not repos
-            else re.sub(r"[ _-]notes$", "", repos[0].name, flags=re.I)
-        )
+        name = log_name if entries or not repos else without_notes(repos[0].name)
 
     days: dict[str, dict[str, Any]] = {}
     for commit in commits:
@@ -356,6 +402,7 @@ def _project(
                 "repo": repo.label,
                 "name": b.name,
                 "day": b.day,
+                "touched": b.touched,
                 "commits": len(b.new),
                 "unpushed": b.unpushed,
                 "includes": b.includes,

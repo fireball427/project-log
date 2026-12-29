@@ -5,12 +5,18 @@ import re
 import subprocess
 from collections.abc import Iterable
 from dataclasses import dataclass, field
+from datetime import datetime
 from fnmatch import fnmatch
 from pathlib import Path
 
 SKIP = {"node_modules", "venv", "__pycache__", "site-packages", "templates", "backups"}
 LOG_NAME = re.compile(r"(?:^|[^a-z])dev(?:elopment)?[ _-]?log(?:\.md)?$", re.IGNORECASE)
 TIMEOUT = 20
+
+
+def printable(text: str) -> str:
+    """A file name's bytes needn't be UTF-8, and the page can only hold text that is."""
+    return text.encode("utf-8", "backslashreplace").decode()
 
 
 class GitError(Exception):
@@ -75,6 +81,12 @@ class History:
                 seen.add(commit)
                 todo += self.parents.get(commit, [])
         return seen
+
+    def proof(self, tip: str, in_main: set[str]) -> str:
+        """How main holds this tip, judging by commits and files: "" if neither shows it."""
+        if tip in in_main:
+            return "commits"
+        return "files" if self.files_in_main(tip, in_main) else ""
 
     def files_in_main(self, tip: str, in_main: set[str]) -> bool:
         """Whether main reached exactly these files by another route, such as a squash. Main's
@@ -180,7 +192,8 @@ def read_repo(
         path = common.parent  # the main worktree, whichever one was found first
     repo = Repo(path.name, path)
     refs = _refs(path)
-    worktrees, detached = _worktrees(path)
+    worktrees, detached, unreadable = _worktrees(path)
+    repo.problems += unreadable
     history = repo.history
     if refs or detached:
         form = "--format=%H%x1f%P%x1f%T%x1f%aI%x1f%an%x1f%ae%x1f%s"
@@ -194,6 +207,10 @@ def read_repo(
             history.parents[hash_] = parents.split()
             history.tree[hash_] = tree
             if name.lower() in authors or email.lower() in authors:
+                try:
+                    datetime.fromisoformat(when)
+                except ValueError:
+                    raise ValueError(f"commit {hash_[:8]} has no readable date") from None
                 repo.commits.append(Commit(hash_, when, subject))
         if not repo.commits:
             return None
@@ -216,34 +233,41 @@ def read_repo(
             repo.base_unpushed = history.reachable([local.commit]) - repo.on_remote
     elif refs:
         repo.problems.append("no main branch found, so its branches weren't checked")
-    if has_filters:
-        # git status would run them, and they are named by the repository itself.
-        repo.problems.append("has its own filter programs, so uncommitted files weren't checked")
-        return repo
     for folder in worktrees:
-        changed = lines(folder, "status", "--porcelain")
+        # git status would run them. A worktree can have filters that the others don't.
+        if has_filters if folder == path else _settings(folder)[2]:
+            where = "" if folder == path else f"the worktree {folder.name} "
+            what = "has its own filter programs, so its uncommitted files weren't checked"
+            repo.problems.append(where + what)
+            continue
+        # Looking inside a submodule would run the filters in its own settings.
+        changed = lines(folder, "status", "--porcelain", "--ignore-submodules=dirty")
         if changed:
             repo.dirty.append((folder, changed))
     return repo
 
 
 def _settings(path: Path) -> tuple[list[str], str, bool]:
-    """The remotes' names, the main remote's address, and whether filter programs are set."""
+    """The remotes' names, the main remote's address, and whether the repository's own settings,
+    as they apply in this folder, name filter programs. The user's global ones don't count."""
     wanted = r"^(remote\..*\.url|filter\..*\.(clean|process))$"
     try:
-        rows = lines(path, "config", "--local", "--includes", "--get-regexp", wanted)
+        found = git(path, "config", "--show-scope", "--includes", "-z", "--get-regexp", wanted)
     except GitError as error:
         if error.code == 1:  # git's way of saying there are none
             return [], "", False
         raise
     urls: dict[str, str] = {}
     has_filters = False
-    for row in rows:
-        key, _, value = row.partition(" ")
-        if key.startswith("remote."):
-            urls[key.removeprefix("remote.").removesuffix(".url")] = value
-        else:
+    parts = found.split("\0")
+    for scope, row in zip(parts[0::2], parts[1::2], strict=False):
+        if scope not in {"local", "worktree"}:
+            continue
+        key, _, value = row.partition("\n")
+        if not key.startswith("remote."):
             has_filters = True
+        elif scope == "local":
+            urls[key.removeprefix("remote.").removesuffix(".url")] = value
     names = sorted(urls, key=lambda name: name != "origin")
     return names, plain_remote(urls[names[0]]) if names else "", has_filters
 
@@ -297,10 +321,7 @@ def _sort_branches(
         if name == ref or name == repo.base:
             continue
         branch = Branch(name, at.commit, at.day, set(), folder=at.folder, touched=at.touched)
-        if at.commit in repo.in_main:
-            branch.proof = "commits"
-        elif repo.history.files_in_main(at.commit, repo.in_main):
-            branch.proof = "files"
+        branch.proof = repo.history.proof(at.commit, repo.in_main)
         if branch.proof:
             finished.append(branch)
             continue
@@ -336,9 +357,9 @@ def group_branches(branches: list[Branch], history: History, in_main: set[str]) 
     return sorted(leads, key=lambda b: (b.day, b.name), reverse=True)
 
 
-def _worktrees(path: Path) -> tuple[list[Path], list[str]]:
-    """The folders, and the commits of those that aren't on a branch."""
-    folders, detached = [], []
+def _worktrees(path: Path) -> tuple[list[Path], list[str], list[str]]:
+    """The folders, the commits of those that aren't on a branch, and what couldn't be read."""
+    folders, detached, unreadable = [], [], []
     for block in git(path, "worktree", "list", "--porcelain").split("\n\n"):
         fields = block.strip().splitlines()
         if not fields or "bare" in fields:
@@ -346,6 +367,8 @@ def _worktrees(path: Path) -> tuple[list[Path], list[str]]:
         folder = Path(fields[0].removeprefix("worktree "))
         if folder.is_dir():
             folders.append(folder)
+        elif "\ufffd" in str(folder):  # git's output was read as UTF-8
+            unreadable.append(f"the worktree {folder.name} wasn't checked: not a valid UTF-8 name")
         if "detached" in fields:
             detached += [f.removeprefix("HEAD ") for f in fields if f.startswith("HEAD ")]
-    return folders, detached
+    return folders, detached, unreadable

@@ -1,15 +1,14 @@
-# Project log: first version
+# Project log: how it works
 
 ## Purpose
 Answer two questions in under a minute, with nothing to fill in: what happened across all my
-projects, and what did I leave unfinished? It is a one-week trial. If the page isn't opened on most
-days, stop here.
+projects, and what did I leave unfinished?
 
 ## What the user sees
 - **Thread:** one vertical line per project, newest work at the top. It ends at the last day with
   work, so a thread that stops low on the page has gone cold.
 - **Star:** one day of work on one project. More commits make it bigger. A flare means a dev log
-  entry was written that day. A hollow ring beside it means a branch last touched that day is not
+  entry was written that day. A hollow ring beside it means a branch whose last commit is dated that day is not
   merged.
 - **Day detail:** choosing a star or its row shows the log entry and the commits.
 - **Loose ends:** per project: branches not merged, commits not pushed, files not committed,
@@ -19,6 +18,16 @@ days, stop here.
 - **Hide:** any loose end can be hidden. It comes back by itself when it changes: other commits,
   another list of changed files, another status or another text.
 - **Quiet projects:** untouched for 14 days; folded away, never hidden without a count.
+
+## First run
+Without a `config.toml`, a run in a terminal asks which folder holds the projects, takes the name and
+email from git's settings (or asks, if there are none), and writes the file. It never replaces one.
+Without a terminal it only says that the settings are missing.
+
+## Refresh to update
+With `--serve`, every browser refresh rebuilds the page from the folders as they are then. A rebuild
+that fails shows why, not an older page. The server answers only this machine, serves only the page,
+and refuses requests sent to another host name. Without `--serve` the page is a file, as built.
 
 ## Rules that always hold
 1. Source folders are only read. Git runs without optional locks and never fetches.
@@ -70,16 +79,22 @@ A branch that is checked out in a folder says so, because git refuses to delete 
 | Repository with no commits | Left out unless it has a log |
 | No main branch | The checked-out or only branch is used as main; with neither, it is named |
 | The only unmerged change is inside a merge commit | Not under "Not merged", but its clean-up reason says to check its merges |
-| Repository with its own filter programs | Named; its uncommitted files aren't checked, as git would run them |
+| Repository or worktree with its own filter programs | Named; uncommitted files there aren't checked, as git would run them. Filters from the user's global or system settings still run |
+| Submodule | Its parent only compares the submodule's commit, so changes inside it are seen when it is read as its own repository: within the search depth, and with a commit by you |
 | Log with no dates | Named as a log that couldn't be read |
+| A date in another form, such as a week (`2026-W51`) | Not read as a date: only YYYY-MM-DD |
 | Same date twice in a log | Both entries kept, one star |
+| One log in several worktrees | Entries with the same date and title count once, as worded in the copy with the newest entry, or the one edited last. Untitled entries of one date count once only if their text is the same, so an edited one shows both ways |
 | Oldest-first and newest-first logs | Order is worked out from the dates |
 | Git fails or takes over 20 seconds | That repository is named under "Couldn't read" |
+| A commit of yours has no readable date | Its repository is named and left out |
+| A repository, worktree or log path isn't valid UTF-8 | Named, with the bytes escaped, and not read. In a daily log's file name they are only escaped |
 
 ## Decisions
-- A separate page, not a Local RAG tab: it must open when Local RAG and Ollama are off.
-- No AI, server or database. A local model may write a weekly summary later, if one is missed.
+- A separate page, not part of another app, so it opens when nothing else is running.
+- No AI or database. The only server is the optional `--serve`, because a file can't rebuild itself.
+- A local model may write a weekly summary later, if one is missed.
 - Python's standard library and one HTML file, so there is nothing to keep updated.
 
-## Later, if the trial works
-- Update live as branches change or are pushed.
+## Possible later
+- Update by itself, without a refresh.

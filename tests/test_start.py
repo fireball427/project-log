@@ -11,8 +11,11 @@ def project(name: str, **facts: Any) -> dict[str, Any]:
     return {"id": name, "name": name} | empty | facts
 
 
-def branch(name: str, commits: int, day: str, unpushed: int = 0) -> dict[str, Any]:
-    return {"key": name, "name": name, "commits": commits, "day": day, "unpushed": unpushed}
+def branch(
+    name: str, commits: int, day: str, unpushed: int = 0, touched: str = ""
+) -> dict[str, Any]:
+    facts = {"commits": commits, "day": day, "touched": touched or day, "unpushed": unpushed}
+    return {"key": name, "name": name} | facts
 
 
 def picked(projects: list[dict[str, Any]], slot: str) -> list[str]:
@@ -42,6 +45,11 @@ def test_the_biggest_branch_that_is_waiting_comes_first() -> None:
         "big in app",
         "small in app",
     ]
+
+
+def test_a_branch_rebased_today_is_not_waiting() -> None:
+    branches = [branch("rebased", 2, "2026-12-20", touched="2026-12-25")]
+    assert picked([project("app", branches=branches)], "Finish") == []
 
 
 def test_continue_follows_the_project_worked_on_last() -> None:

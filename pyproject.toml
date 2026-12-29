@@ -1,9 +1,15 @@
 [project]
 name = "project-log"
 version = "0.1.0"
-description = "One page showing what happened across all your projects, and what is still unfinished"
+description = "See what you did, and what you left unfinished, across all your git repositories on one page"
+keywords = ["git", "multiple-repositories", "unpushed-commits", "unmerged-branches", "side-projects", "devlog", "dashboard"]
 requires-python = ">=3.13"
+license = "MIT"
+license-files = ["LICENSE"]
 dependencies = []
+
+[project.scripts]
+project-log = "project_log.__main__:main"
 
 [dependency-groups]
 dev = ["hypothesis", "mypy", "pytest", "ruff"]
@@ -16,8 +22,10 @@ build-backend = "hatchling.build"
 packages = ["src/project_log"]
 
 [tool.uv]
+# Older versions ignore a moving limit and then refuse the lockfile.
+required-version = ">=0.9.17"
 # No package version younger than a week.
-exclude-newer = "2026-12-18T00:00:00Z"
+exclude-newer = "7 days"
 
 [tool.mypy]
 strict = true

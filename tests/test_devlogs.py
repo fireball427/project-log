@@ -3,7 +3,16 @@ from datetime import date
 from hypothesis import given
 from hypothesis import strategies as st
 
-from project_log.devlogs import NEXT, OPEN, Section, items, latest, parse_log, section_kind
+from project_log.devlogs import (
+    NEXT,
+    OPEN,
+    Section,
+    items,
+    latest,
+    parse_log,
+    section_kind,
+    valid_day,
+)
 
 
 def test_newest_first_file_with_heading_sections() -> None:
@@ -115,3 +124,9 @@ def test_every_dated_heading_becomes_one_entry_newest_first(days: list[date], ri
     ordered = sorted(days, reverse=not rising)
     entries = parse_log("\n".join(f"## {day.isoformat()}\n- x" for day in ordered))
     assert [e.day for e in entries] == [d.isoformat() for d in sorted(days, reverse=True)]
+
+
+def test_only_a_full_calendar_date_is_a_day() -> None:
+    assert valid_day("2026-12-24")
+    for text in ("2026-W51", "2026-W51-4", "20261224", "2026-02-30"):
+        assert not valid_day(text)
