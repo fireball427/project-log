@@ -1,6 +1,6 @@
 # Project log
 
-- Set up: `uv sync --locked`. Test: `uv run pytest`. Run: `log.cmd`, or `uv run --locked python -X utf8 -m project_log --open`.
+- Set up: `uv sync --locked`. Test: `uv run pytest`. Run: `log.cmd`, or `uv run --locked project-log --open`.
 - Checks: `uv run ruff check .`, `uv run ruff format --check .`, `uv run mypy`.
 - `docs/spec.md` holds the rules that must stay true. Change it together with the code.
 - Never write to the folders it reads. New git calls go through `gitrepos.git`.

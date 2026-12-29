@@ -1,7 +1,8 @@
-"""Builds the page: python -m project_log [--open] [--serve]"""
+"""Builds the page: project-log [--open] [--serve]"""
 
 import argparse
 import contextlib
+import io
 import json
 import os
 import sys
@@ -58,6 +59,10 @@ def serve(config_path: Path, out: Path, port: int, open_it: bool) -> int:
 
 
 def main() -> int:
+    for stream in (sys.stdout, sys.stderr):
+        # Windows gives a redirected stream an encoding that can't hold every project's name.
+        if isinstance(stream, io.TextIOWrapper):
+            stream.reconfigure(encoding="utf-8", errors="backslashreplace")
     parser = argparse.ArgumentParser(prog="project-log", description="Builds the project log page.")
     parser.add_argument("--config", type=Path, default=ROOT / "config.toml")
     parser.add_argument("--out", type=Path, default=ROOT / "out" / "index.html")

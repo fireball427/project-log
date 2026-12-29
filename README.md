@@ -27,7 +27,7 @@ You need git and [uv](https://docs.astral.sh/uv/). Once, copy `config.example.to
 and set your folders and names. Then double-click `log.cmd`, or run:
 
 ```
-uv run --locked python -X utf8 -m project_log --open
+uv run --locked project-log --open
 ```
 
 `authors` must list the `user.name` or `user.email` your commits carry, as `git config user.name` and
@@ -39,7 +39,7 @@ those starting with a dot, are not searched.
 To have a browser refresh rebuild the page, add `--serve` and leave it running (Ctrl+C stops it):
 
 ```
-uv run --locked python -X utf8 -m project_log --serve --open
+uv run --locked project-log --serve --open
 ```
 
 The address is `http://127.0.0.1:8765/`. Your browser keeps hidden items per address, so those

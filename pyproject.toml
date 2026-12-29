@@ -7,6 +7,9 @@ license = "MIT"
 license-files = ["LICENSE"]
 dependencies = []
 
+[project.scripts]
+project-log = "project_log.__main__:main"
+
 [dependency-groups]
 dev = ["hypothesis", "mypy", "pytest", "ruff"]
 

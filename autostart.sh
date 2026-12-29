@@ -26,7 +26,7 @@ Description=Project log server
 
 [Service]
 WorkingDirectory=$here
-ExecStart="$uv" run --locked python -X utf8 -m project_log --serve
+ExecStart="$uv" run --locked project-log --serve
 Restart=on-failure
 RestartSec=10
 
