@@ -22,7 +22,8 @@ cd project-log
 uv run project-log --open
 ```
 
-You need git and [uv](https://docs.astral.sh/uv/), on Linux or Windows. The first run asks which
+You need git and [uv](https://docs.astral.sh/uv/) 0.9.17 or newer, on Linux or Windows. If you use
+partial clones, use git 2.45 or newer, so that reading them never downloads anything. The first run asks which
 folder holds your projects and finds your commits by the name and email in git's settings.
 
 ## What it shows
@@ -48,7 +49,7 @@ It only reads your folders. It doesn't use the network, so "pushed" and "merged"
 |---|---|
 | Build the page and open it | `uv run project-log --open`, or double-click `log.cmd` on Windows |
 | Rebuild it on every browser refresh | `uv run project-log --serve --open`, and leave it running (Ctrl+C stops it) |
-| Have it open at every login (Linux with systemd) | `sh autostart.sh` |
+| Have it open at every login (Linux with systemd and `python3`) | `sh autostart.sh` |
 | An icon on the desktop (Windows) | `powershell -ExecutionPolicy Bypass -File shortcut.ps1` |
 
 `autostart.sh` starts the server at login and opens the page in a window of its own, in a

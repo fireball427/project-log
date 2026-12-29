@@ -22,6 +22,8 @@ build-backend = "hatchling.build"
 packages = ["src/project_log"]
 
 [tool.uv]
+# Older versions ignore a moving limit and then refuse the lockfile.
+required-version = ">=0.9.17"
 # No package version younger than a week.
 exclude-newer = "7 days"
 
