@@ -30,7 +30,10 @@ def _ask_folder(ask: Callable[[str], str]) -> str:
         if not answer:
             continue
         # A relative path would change its meaning with the folder the command is run from.
-        folder = Path(answer).expanduser().absolute()
+        try:
+            folder = Path(answer).expanduser().absolute()
+        except RuntimeError:  # ~name, when there is no such user
+            folder = Path(answer)
         if folder.is_dir():
             return answer if answer.startswith("~") else str(folder)
         print(f"There is no folder {folder}.")

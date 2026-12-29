@@ -1,5 +1,6 @@
 """The first run writes settings that load."""
 
+import sys
 from collections.abc import Callable
 from pathlib import Path
 
@@ -43,10 +44,18 @@ def test_names_come_from_git_and_enter_takes_the_usual_folder(home: Path) -> Non
 def test_it_asks_again_until_the_answers_can_be_used(home: Path) -> None:
     folder = home / "my work"
     folder.mkdir()
-    given = answers("", str(home / "missing"), f'"{folder}"', " ", "Me")
+    given = answers("", "~nobody-by-this-name", str(home / "missing"), f'"{folder}"', " ", "Me")
     write_config(home / "config.toml", EXAMPLE, given)
     config = load(home / "config.toml")
     assert (config.roots, config.authors) == ([folder], {"me"})
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="Windows guesses a path for any ~name")
+def test_an_unknown_home_folder_in_the_settings_is_named(home: Path) -> None:
+    config = home / "config.toml"
+    config.write_text('roots = ["~nobody-by-this-name"]\nauthors = ["me"]\n', encoding="utf-8")
+    with pytest.raises(ConfigError, match="home folder"):
+        load(config)
 
 
 def test_stopping_halfway_writes_nothing(home: Path) -> None:

@@ -45,6 +45,9 @@ def load(path: Path) -> Config:
             raise ConfigError(f"{name} must be a whole number above 0 in {path}")
     if not raw.get("roots") or not raw.get("authors"):
         raise ConfigError(f"{path} needs both roots and authors")
-    raw["roots"] = [Path(root).expanduser() for root in raw["roots"]]
+    try:
+        raw["roots"] = [Path(root).expanduser() for root in raw["roots"]]
+    except RuntimeError:  # ~name, when there is no such user
+        raise ConfigError(f"roots in {path} names a home folder that doesn't exist") from None
     raw["authors"] = {str(author).lower() for author in raw["authors"]}
     return Config(**raw)
