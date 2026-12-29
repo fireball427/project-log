@@ -1,7 +1,8 @@
 [project]
 name = "project-log"
 version = "0.1.0"
-description = "One page showing what happened across all your projects, and what is still unfinished"
+description = "See what you did, and what you left unfinished, across all your git repositories on one page"
+keywords = ["git", "multiple-repositories", "unpushed-commits", "unmerged-branches", "side-projects", "devlog", "dashboard"]
 requires-python = ">=3.13"
 license = "MIT"
 license-files = ["LICENSE"]

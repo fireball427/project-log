@@ -1,7 +1,18 @@
 # Project log
 
-One page that shows what happened across all your projects, and what is still unfinished. It reads
-git and your dev logs, so there is nothing to fill in.
+**See what you did, and what you left unfinished, across all your git repositories on one page.**
+
+If you work on many side projects, it is easy to lose track: a branch you never merged, commits you
+never pushed, a repository that exists only on your laptop, a next step you wrote down and forgot.
+`git status` tells you about one repository at a time. Project log scans a whole folder of them and
+shows:
+
+- **where you left off** in each project, and what to pick up first;
+- **unmerged branches, unpushed commits and uncommitted files** in every repository;
+- **a timeline of your work** by day, from your commits and your dev logs.
+
+There is nothing to fill in: it reads git and the `DEVLOG.md` files you already keep, if you keep any.
+It runs on your own computer, has no account or tracking, and never changes your repositories.
 
 ![Opening a day, hiding a suggestion, searching, and showing one project, all with invented projects](assets/demo.gif)
 
